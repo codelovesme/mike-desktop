@@ -1391,7 +1391,6 @@ StateFor { session } =>
         approvals = session.approvals
         account = account_email
         device_id = device_id
-        host = host_url
         editor_version = 1
         chat_version = 2
         conversations = true
