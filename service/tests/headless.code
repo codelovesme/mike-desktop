@@ -82,7 +82,7 @@ emit Respond { command = "uname", arg = "", stdout = "buildbox\n", code = 0 } to
 emit Respond { command = "cat", arg = "", stdout = "", code = 1 } to proc
 emit Respond { command = "test", arg = "/usr/local/libexec/mike-root", stdout = "", code = 1 } to proc
 emit StartService to this get started
-assert started ∈ ServiceStarted
+assert started is ServiceStarted
 key = "aaaaaaaabbbbccccdddd00000000000111111111222233334444555555555555"
 
 emit Call { method = "POST", path = "/v1/attach", body = "{\"client\":\"mike-service control\",\"approvals\":true}", bearer = key } to this get control
@@ -359,7 +359,7 @@ emit Respond { command = "cat", arg = state + "/credential", stdout = secret, co
 emit Respond { command = "cat", arg = state + "/grants", stdout = saved_grants.value, code = 0 } to proc
 emit Respond { command = "cat", arg = state + "/seen", stdout = "[\"s-1\",\"s-11\"]", code = 0 } to proc
 emit LoadHeadless to this get reloaded
-assert reloaded ∈ HeadlessLoaded
+assert reloaded is HeadlessLoaded
 emit Deliver { kind = "TerminalStep", step = { id = "s-11", argv = ["ls"], cwd = "/srv/app", device_id = "srv-1", grant_id = "g-saved", confirmed = false } } to this get seen_before_restart
 assert seen_before_restart.posts[0].particle.grants[0].id = "g-saved"
 emit Includes { text = seen_before_restart.report.stderr, needle = "delivered again" } to this get not_repeated

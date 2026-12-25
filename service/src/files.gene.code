@@ -15,7 +15,7 @@ FindLocalFile { root, query } =>
     if slash.yes
         return FileRefused { reason = "enter a filename, not a path" }
     emit Run { command = "find", args = ["-P", root, "-maxdepth", "6", "-type", "f", "-iname", "*" + query + "*", "-print", "-quit"] } to proc get found
-    if found ∈ Exception or not found.success
+    if found is Exception or not found.success
         return FileRefused { reason = "could not search that folder" }
     emit Length { value = found.stdout } to core get output_length
     if output_length.value = 0
@@ -40,7 +40,7 @@ BeginOpenFile { path, root, id, adapters } =>
     | Pass the verified descriptor to the document portal. A pathname swap
     | after the review cannot redirect the file it receives.
     emit Spawn { id = id, command = "/usr/bin/python3", args = [adapters + "/secure_open.py", root, path], cwd = adapters } to proc get opened
-    if opened ∈ Exception
+    if opened is Exception
         return FileRefused { reason = "the document portal could not open the reviewed file" }
     return FileOpening { id = opened.id, pid = opened.pid }
 
@@ -52,7 +52,7 @@ FileInChosenFolder { path, root } =>
         return Scope { ok = false }
     emit Run { command = "realpath", args = ["-e", "--", root] } to proc get selected
     emit Run { command = "realpath", args = ["-e", "--", path] } to proc get actual
-    if selected ∈ Exception or actual ∈ Exception or not selected.success or not actual.success
+    if selected is Exception or actual is Exception or not selected.success or not actual.success
         return Scope { ok = false }
     emit Length { value = selected.stdout } to core get folder_size
     emit Length { value = actual.stdout } to core get file_size

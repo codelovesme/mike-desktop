@@ -7,15 +7,15 @@ link "../.code/modules/strings.so" as strs
 link "../src/files.gene.code"
 
 emit FindLocalFile { root = "relative", query = "invoice" } to this get relative
-assert relative ∈ FileRefused
+assert relative is FileRefused
 emit FindLocalFile { root = "/tmp/allowed", query = "../secret" } to this get slash
-assert slash ∈ FileRefused
+assert slash is FileRefused
 emit Ran to proc get before
 assert before.items = []
 
 emit Say { stdout = "/tmp/allowed/invoice.pdf\n" } to proc
 emit FindLocalFile { root = "/tmp/allowed", query = "invoice" } to this get found
-assert found ∈ FileFound
+assert found is FileFound
 assert found.path = "/tmp/allowed/invoice.pdf"
 emit Ran to proc get searched
 emit Length { value = searched.items } to core get one
@@ -25,9 +25,9 @@ assert searched.items[0].args = ["-P", "/tmp/allowed", "-maxdepth", "6", "-type"
 
 | A shell-looking query remains a single inert filename argument.
 emit FindLocalFile { root = "/tmp/allowed", query = "x; touch /tmp/oops" } to this get refused
-assert refused ∈ FileRefused
+assert refused is FileRefused
 emit FindLocalFile { root = "/tmp/allowed", query = "\$(touch PWNED)" } to this get no_match
-assert no_match ∈ FileRefused
+assert no_match is FileRefused
 emit Ran to proc get still_searches
 assert still_searches.items[1].command = "find"
 assert still_searches.items[1].args[7] = "*\$(touch PWNED)*"
@@ -37,7 +37,7 @@ assert still_searches.items[1].args[7] = "*\$(touch PWNED)*"
 emit Say { stdout = "/tmp/allowed\n" } to proc
 emit Say { stdout = "/tmp/allowed/invoice.pdf\n" } to proc
 emit BeginOpenFile { path = found.path, root = "/tmp/allowed", id = "open-1", adapters = "/svc/adapters" } to this get opened
-assert opened ∈ FileOpening
+assert opened is FileOpening
 assert opened.id = "open-1"
 emit Ran to proc get all
 emit Length { value = all.items } to core get count
@@ -50,7 +50,7 @@ assert all.items[4].args = ["/svc/adapters/secure_open.py", "/tmp/allowed", "/tm
 emit Say { stdout = "/tmp/allowed\n" } to proc
 emit Say { stdout = "/tmp/private/invoice.pdf\n" } to proc
 emit BeginOpenFile { path = found.path, root = "/tmp/allowed", id = "open-2", adapters = "/svc/adapters" } to this get escaped
-assert escaped ∈ FileRefused
+assert escaped is FileRefused
 emit Ran to proc get after_escape
 emit Length { value = after_escape.items } to core get escape_count
 assert escape_count.value = 7
@@ -58,5 +58,5 @@ assert escape_count.value = 7
 | Whitespace in a real filename is preserved; only find's final newline goes.
 emit Say { stdout = "/tmp/allowed/trailing space .txt \n" } to proc
 emit FindLocalFile { root = "/tmp/allowed", query = "trailing" } to this get spaced
-assert spaced ∈ FileFound
+assert spaced is FileFound
 assert spaced.path = "/tmp/allowed/trailing space .txt "

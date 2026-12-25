@@ -53,7 +53,7 @@ emit Respond { command = "sh", arg = "", stdout = "4242\n", code = 0 } to proc
 emit Respond { command = "uname", arg = "", stdout = "testhost\n", code = 0 } to proc
 emit Respond { command = "cat", arg = "", stdout = "", code = 1 } to proc
 emit StartService to this get started
-assert started ∈ ServiceStarted
+assert started is ServiceStarted
 key = "aaaaaaaabbbbccccdddd00000000000111111111222233334444555555555555"
 emit Ran to proc get boot
 locked = false
@@ -67,10 +67,10 @@ assert published
 | A wrong uid or a group-readable directory refuses to start.
 emit Respond { command = "stat", arg = "", stdout = "directory:1001:700\n", code = 0 } to proc
 emit Configure to this get foreign
-assert foreign ∈ NotConfigured
+assert foreign is NotConfigured
 emit Respond { command = "stat", arg = "", stdout = "directory:1000:750\n", code = 0 } to proc
 emit Configure to this get shared
-assert shared ∈ NotConfigured
+assert shared is NotConfigured
 emit Respond { command = "stat", arg = "", stdout = "directory:1000:700\n", code = 0 } to proc
 emit Ran to proc get inspected
 modified = false
@@ -565,10 +565,10 @@ emit Respond { command = "cat", arg = fixture_state + "/owner", stdout = "ada@ex
 emit Respond { command = "cat", arg = fixture_state + "/device_id", stdout = "dev-1", code = 0 } to proc
 emit Respond { command = "cat", arg = fixture_state + "/credential", stdout = "secret-credential", code = 0 } to proc
 emit LoadAccountSession to this get queued_session
-assert queued_session ∈ SessionQueued
+assert queued_session is SessionQueued
 emit Forget to http
 emit MaintainAccount { now = 100 } to this get offline_restore
-assert offline_restore ∈ SessionWaiting
+assert offline_restore is SessionWaiting
 emit Posted to http get offline_attempts
 assert offline_attempts.items ≠ []
 emit MaintainAccount { now = 110 } to this
@@ -577,7 +577,7 @@ assert bounded_attempts.items = offline_attempts.items
 emit Reply { body = "{\"_class\":\"Account\",\"email\":\"ada@example.test\",\"active\":true,\"verified\":true}" } to http
 emit Reply { body = "{\"_class\":\"SignedIn\",\"email\":\"ada@example.test\",\"token\":\"restored-token\",\"verified\":true}" } to http
 emit MaintainAccount { now = 131 } to this get restored_session
-assert restored_session ∈ SessionMaintained
+assert restored_session is SessionMaintained
 emit Reply { body = "{\"_class\":\"SignedIn\",\"email\":\"ada@example.test\",\"token\":\"refreshed-token\",\"verified\":true}" } to http
 emit MaintainAccount { now = 4000 } to this
 emit Ran to proc get refreshed_store
@@ -593,7 +593,7 @@ assert stored_refresh
 assert not leaked_refresh
 emit Reply { body = "{\"_class\":\"Denied\",\"reason\":\"expired\"}" } to http
 emit MaintainAccount { now = 8000 } to this get expired_session
-assert expired_session ∈ SessionRefused
+assert expired_session is SessionRefused
 emit Ran to proc get expired_store
 removed_session = false
 loop command over expired_store.items
@@ -602,5 +602,5 @@ assert removed_session
 
 emit Respond { command = "/usr/bin/python3", arg = "remove", stdout = "", code = 1 } to proc
 emit SignOut { detail = "test storage failure" } to this get failed_signout
-assert failed_signout ∈ SignOutFailed
+assert failed_signout is SignOutFailed
 emit Respond { command = "/usr/bin/python3", arg = "remove", stdout = "{}", code = 0 } to proc
