@@ -37,10 +37,10 @@ Run { command, args, stdin } =>
     if command = "cat" and args ∈ Array and args ≠ [] and args[0] = "/proc/sys/kernel/random/uuid"
         fresh += 1
         digits = "" + fresh
-        emit Length { value = digits } to core get size
+        send Length { value = digits } to core get size
         pad = ""
         loop
-            emit Length { value = pad } to core get padded
+            send Length { value = pad } to core get padded
             if padded.value + size.value ≥ 12
                 break
             pad += "0"
@@ -60,7 +60,7 @@ Run { command, args, stdin } =>
 
 Spawn { id, command, args, cwd } =>
     ran += [{ command = command, args = args, stdin = null, spawned = true }]
-    emit Length { value = ran } to core get count
+    send Length { value = ran } to core get count
     return SpawnResult { id = id, pid = 4000 + count.value }
 
 Status { id } =>

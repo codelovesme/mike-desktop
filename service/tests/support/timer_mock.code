@@ -5,7 +5,7 @@ armed = []
 
 Delay { ms, then } =>
     armed += [then]
-    emit Length { value = armed } to core get count
+    send Length { value = armed } to core get count
     return DelayResult { value = count.value }
 
 Cancel { id } =>
