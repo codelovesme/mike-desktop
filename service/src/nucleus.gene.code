@@ -1,5 +1,9 @@
+| Born once the file below has run: the service is up, or the program ended.
+EuglenaHasBeenBorn { cell_name ∈ String } =>
+    return Alive { cell_name = cell_name }
+
 | Start once. A refused start (another instance, a shared directory, no
 | loopback listener) ends the program with a failure systemd reports.
 send StartService to this get started
-assert started ∈ ServiceStarted
+if started ∉ ServiceStarted, send Exit { code = 1 } to core
 send Delay { ms = 500, then = "ServiceTick" } to clock

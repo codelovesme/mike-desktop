@@ -8,19 +8,32 @@ link "support/server_mock.so" as local
 link "support/timer_mock.so" as clock
 link "../.code/modules/json.so" as json
 link "../.code/modules/strings.so" as strs
+link "../.code/modules/arrays.so" as lists
 link "../.code/modules/env.so" as system_env
 link "../src/files.gene.code"
 link "../src/companion.gene.code"
 
-Call { method, path, body, bearer } =>
-    headers = { host = "127.0.0.1:40123", "x-mike-protocol" = "1", authorization = "Bearer " + bearer }
+| A client's answer as the tests read it: the whole of it, and its state and
+| work (empty when there is none).
+Call { method ∈ String, path ∈ String, body ∈ String, bearer ∈ Any } =>
+    headers = { host = "127.0.0.1:40123", "x-mike-protocol" = "1", authorization = "Bearer " + (bearer as String) }
     send Request { method = method, path = path, body = body, headers = headers } to this get answered
     send Parse { text = answered.body } to json get parsed
-    return Called { status = answered.status, value = parsed.value }
+    value = parsed.value as Object
+    state ∈ Object = {}
+    if value.state ∈ Object, state = value.state
+    work ∈ Object = {}
+    if state.work ∈ Object, work = state.work
+    if value.work ∈ Object, work = value.work
+    enrollment ∈ Object = {}
+    if value.enrollment ∈ Object, enrollment = value.enrollment
+    grant ∈ Object = {}
+    if value.grant ∈ Object, grant = value.grant
+    return Called { status = answered.status, value = value, state = state, work = work, enrollment = enrollment, grant = grant }
 
-Includes { text, needle } =>
-    send Length { value = text } to core get size
-    send Length { value = needle } to core get width
+Includes { text ∈ String, needle ∈ String } =>
+    send Length { value = text } to strs get size
+    send Length { value = needle } to strs get width
     i = 0
     loop
         if i + width.value > size.value
@@ -30,21 +43,23 @@ Includes { text, needle } =>
         i += 1
     return Inclusion { yes = false }
 
+type Post = { particle ∈ Object, … }
+
 | Every body posted since the last look, parsed.
 Posts =>
     send Posted to http get record
-    items = []
+    items ∈ Array of Post = []
     loop one over record.items
         send Parse { text = one.body } to json get parsed
-        items += [parsed.value]
+        items += [parsed.value as Post]
     send Forget to http
     return PostList { items = items }
 
 | The inner particle class of each post (Open or Impulse envelope).
-Classes { posts } =>
+Classes { posts ∈ Array of Post } =>
     names = []
     loop one over posts
-        names += [one._class + ":" + one.particle._class]
+        names += ["$one._class:$one.particle._class"]
     return ClassList { items = names }
 
 Workers =>
@@ -62,14 +77,14 @@ Workers =>
 
 | Deliver one step on a tick and return what the service reported for it.
 | (A record's `_class` does not survive Stringify, so the class is put in front.)
-Deliver { kind, step } =>
+Deliver { kind ∈ String, step ∈ { id ∈ String, … } } =>
     send Stringify { value = step } to json get body
     send Reply { body = "{\"_class\":\"DeviceOnline\",\"device_id\":\"srv-1\",\"at\":5,\"revoked_grants\":[]}" } to http
     send Reply { body = "{\"_class\":\"" + kind + "\"," + body.value[1, length) } to http
     send Reply { body = "{\"_class\":\"TaskCompleted\",\"id\":\"" + step.id + "\",\"replayed\":false}" } to http
     send ServiceTick to this
     send Posts to this get sent
-    report = null
+    report ∈ Object = {}
     loop one over sent.items
         if one.particle._class = "CompleteTerminalStep", report = one.particle
     return Delivered { report = report, posts = sent.items }
@@ -82,7 +97,7 @@ send Respond { command = "uname", arg = "", stdout = "buildbox\n", code = 0 } to
 send Respond { command = "cat", arg = "", stdout = "", code = 1 } to proc
 send Respond { command = "test", arg = "/usr/local/libexec/mike-root", stdout = "", code = 1 } to proc
 send StartService to this get started
-assert started is ServiceStarted
+assert started ∈ ServiceStarted
 key = "aaaaaaaabbbbccccdddd00000000000111111111222233334444555555555555"
 
 send Call { method = "POST", path = "/v1/attach", body = "{\"client\":\"mike-service control\",\"approvals\":true}", bearer = key } to this get control
@@ -110,11 +125,11 @@ send Posts to this get begin_posts
 begin = begin_posts.items[0]
 assert begin._class = "Open"
 assert begin.particle._class = "BeginEnrollment"
-secret = begin.particle.credential
-send Length { value = secret } to core get secret_size
+secret = begin.particle.credential as String
+send Length { value = secret } to strs get secret_size
 assert secret_size.value = 64
 send Call { method = "GET", path = "/v1/state", body = "", bearer = view } to this get waiting
-assert waiting.value.enrollment.state = "pending"
+assert waiting.enrollment.state = "pending"
 send Stringify { value = waiting.value } to json get waiting_text
 send Includes { text = waiting_text.value, needle = secret } to this get leaked
 assert not leaked.yes
@@ -129,26 +144,26 @@ send Posts to this get refused_posts
 send Classes { posts = refused_posts.items } to this get refused_classes
 assert refused_classes.items = ["Open:PollEnrollment", "Open:PollEnrollment", "Open:RevokeSelf"]
 send Call { method = "GET", path = "/v1/state", body = "", bearer = view } to this get refused
-assert refused.value.enrollment.state = "refused"
-assert not refused.value.paired
+assert refused.enrollment.state = "refused"
+assert refused.value.paired = false
 
 | The expected account confirms.
 send Reply { body = "{\"_class\":\"EnrollmentStarted\",\"enrollment_id\":\"en-2\",\"user_code\":\"JKLM-NPQR\",\"expires_in\":600}" } to http
 send Call { method = "POST", path = "/v1/enroll/start", body = "{\"account\":\"ada@example.test\",\"name\":\"build server\"}", bearer = ctl } to this get begun_again
 send Posts to this get second_begin
-secret = second_begin.items[0].particle.credential
+secret = second_begin.items[0].particle.credential as String
 send Reply { body = "{\"_class\":\"EnrollmentConfirmed\",\"enrollment_id\":\"en-2\",\"device_id\":\"srv-1\",\"owner\":\"ada@example.test\",\"name\":\"build server\"}" } to http
 send ServiceTick to this
 send Call { method = "GET", path = "/v1/state", body = "", bearer = view } to this get enrolled
-assert enrolled.value.paired
-assert enrolled.value.headless
+assert enrolled.value.paired = true
+assert enrolled.value.headless = true
 assert enrolled.value.account = "ada@example.test"
 assert enrolled.value.capabilities = ["terminal", "terminal_modes_v1", "terminal_home_v1"]
 | With mike-root and the server key in place, root steps are offered too.
 send Respond { command = "test", arg = "/usr/local/libexec/mike-root", stdout = "", code = 0 } to proc
 send Capabilities to this get rooted_offer
 assert rooted_offer.items = ["terminal", "terminal_modes_v1", "terminal_home_v1", "terminal_root_v1"]
-assert enrolled.value.enrollment.state = "confirmed"
+assert enrolled.enrollment.state = "confirmed"
 send Stringify { value = enrolled.value } to json get enrolled_text
 send Includes { text = enrolled_text.value, needle = secret } to this get leaked_after
 assert not leaked_after.yes
@@ -183,8 +198,8 @@ send Respond { command = "realpath", arg = "/srv/app", stdout = "/srv/app\n", co
 send Respond { command = "sh", arg = "cargo", stdout = "", code = 1 } to proc
 send Call { method = "POST", path = "/v1/grants/add", body = "{\"root\":\"/srv/app\",\"run\":[\"ls\",\"git  status\",\"cargo test\"],\"ask\":[\"git push\"],\"minutes\":120,\"timeout_seconds\":120}", bearer = ctl } to this get added
 assert added.status = 200
-grant = added.value.grant
-gid = grant.id
+grant = added.grant
+gid = grant.id as String
 assert grant.root = "/srv/app"
 assert grant.run = [["ls"], ["git", "status"], ["cargo", "test"]]
 assert grant.ask = [["git", "push"]]
@@ -199,14 +214,15 @@ send Alive { alive = true, code = null } to proc
 send Deliver { kind = "TerminalStep", step = { id = "s-1", argv = ["git", "status", "--short"], cwd = "/srv/app/src", device_id = "srv-1", grant_id = gid, confirmed = false } } to this get granted
 send Classes { posts = granted.posts } to this get granted_classes
 assert granted_classes.items = ["Open:Heartbeat", "Open:ClaimTask"]
-assert granted.posts[0].particle.grants[0].id = gid
-assert granted.posts[0].particle.grants[0].missing = ["cargo"]
+told = granted.posts[0].particle.grants as Array of Object
+assert told[0].id = gid
+assert told[0].missing = ["cargo"]
 send Workers to this get running
 assert running.count = 1
 assert running.request = "{\"argv\":[\"git\",\"status\",\"--short\"],\"cwd\":\"/srv/app/src\",\"timeout_seconds\":120,\"report_bytes\":4096}"
 send Call { method = "GET", path = "/v1/state", body = "", bearer = view } to this get busy
-assert busy.value.work.stage = "running"
-assert busy.value.work.approval_id = ""
+assert busy.work.stage = "running"
+assert busy.work.approval_id = ""
 | It finishes; the worker's own result is reported once, through the device door.
 send Alive { alive = false, code = 0 } to proc
 send Respond { command = "cat", arg = "--", stdout = "{\"state\":\"completed\",\"exit_code\":0,\"stdout\":\" M a.txt\\n\",\"stderr\":\"\"}", code = 0 } to proc
@@ -225,18 +241,18 @@ send Respond { command = "realpath", arg = "/srv/app/link", stdout = "/etc\n", c
 send Respond { command = "realpath", arg = "/srv/app-evil", stdout = "/srv/app-evil\n", code = 0 } to proc
 send Deliver { kind = "TerminalStep", step = { id = "s-2", argv = ["rm", "-rf", "/"], cwd = "/srv/app", device_id = "srv-1", grant_id = gid, confirmed = true } } to this get unlisted
 assert unlisted.report.state = "rejected"
-send Includes { text = unlisted.report.stderr, needle = "not granted" } to this get says_unlisted
+send Includes { text = unlisted.report.stderr as String, needle = "not granted" } to this get says_unlisted
 assert says_unlisted.yes
 send Deliver { kind = "TerminalStep", step = { id = "s-3", argv = ["git", "push"], cwd = "/srv/app", device_id = "srv-1", grant_id = gid, confirmed = false } } to this get unasked
-send Includes { text = unasked.report.stderr, needle = "yes in Mike" } to this get says_ask
+send Includes { text = unasked.report.stderr as String, needle = "yes in Mike" } to this get says_ask
 assert says_ask.yes
 send Deliver { kind = "TerminalStep", step = { id = "s-4", argv = ["ls"], cwd = "/srv/app/link", device_id = "srv-1", grant_id = gid, confirmed = false } } to this get symlinked
-send Includes { text = symlinked.report.stderr, needle = "resolves outside /srv/app" } to this get says_outside
+send Includes { text = symlinked.report.stderr as String, needle = "resolves outside /srv/app" } to this get says_outside
 assert says_outside.yes
 send Deliver { kind = "TerminalStep", step = { id = "s-5", argv = ["ls"], cwd = "/srv/app-evil", device_id = "srv-1", grant_id = gid, confirmed = false } } to this get sibling
 assert sibling.report.state = "rejected"
 send Deliver { kind = "TerminalStep", step = { id = "s-6", argv = ["cargo", "test"], cwd = "/srv/app", device_id = "srv-1", grant_id = gid, confirmed = false } } to this get absent
-send Includes { text = absent.report.stderr, needle = "not installed" } to this get says_absent
+send Includes { text = absent.report.stderr as String, needle = "not installed" } to this get says_absent
 assert says_absent.yes
 send Deliver { kind = "TerminalStep", step = { id = "s-7", argv = ["ls"], cwd = "/srv/app", device_id = "srv-1", grant_id = "g-forged", confirmed = true } } to this get forged
 assert forged.report.state = "rejected"
@@ -277,16 +293,17 @@ assert lapsed.report.state = "rejected"
 | ---- A step delivered twice is not repeated ----
 
 send Call { method = "POST", path = "/v1/grants/add", body = "{\"root\":\"/srv/app\",\"run\":[\"ls\"]}", bearer = ctl } to this get regranted
-send Deliver { kind = "TerminalStep", step = { id = "s-1", argv = ["ls"], cwd = "/srv/app", device_id = "srv-1", grant_id = regranted.value.grant.id, confirmed = false } } to this get duplicate
+regranted_id = regranted.grant.id as String
+send Deliver { kind = "TerminalStep", step = { id = "s-1", argv = ["ls"], cwd = "/srv/app", device_id = "srv-1", grant_id = regranted_id, confirmed = false } } to this get duplicate
 assert duplicate.report.state = "rejected"
-send Includes { text = duplicate.report.stderr, needle = "delivered again" } to this get says_duplicate
+send Includes { text = duplicate.report.stderr as String, needle = "delivered again" } to this get says_duplicate
 assert says_duplicate.yes
 send Workers to this get no_repeat
 assert no_repeat.count = 2
 
 | Stopped so early the worker leaves no result: a stop, not a failure.
 send Alive { alive = true, code = null } to proc
-send Deliver { kind = "TerminalStep", step = { id = "s-12", argv = ["ls"], cwd = "/srv/app", device_id = "srv-1", grant_id = regranted.value.grant.id, confirmed = false } } to this get early
+send Deliver { kind = "TerminalStep", step = { id = "s-12", argv = ["ls"], cwd = "/srv/app", device_id = "srv-1", grant_id = regranted_id, confirmed = false } } to this get early
 send Call { method = "POST", path = "/v1/work/stop", body = "{\"work_id\":\"s-12\"}", bearer = ctl } to this get early_stop
 assert early_stop.status = 200
 send Alive { alive = false, code = null } to proc
@@ -296,9 +313,9 @@ send Posts to this get early_report
 assert early_report.items[0].particle.state = "cancelled"
 
 | Local revocation of a grant.
-send Call { method = "POST", path = "/v1/grants/revoke", body = "{\"grant_id\":\"" + regranted.value.grant.id + "\"}", bearer = ctl } to this get local_revoke
+send Call { method = "POST", path = "/v1/grants/revoke", body = "{\"grant_id\":\"" + regranted_id + "\"}", bearer = ctl } to this get local_revoke
 assert local_revoke.status = 200
-send Call { method = "POST", path = "/v1/grants/revoke", body = "{\"grant_id\":\"" + regranted.value.grant.id + "\"}", bearer = ctl } to this get revoke_again
+send Call { method = "POST", path = "/v1/grants/revoke", body = "{\"grant_id\":\"" + regranted_id + "\"}", bearer = ctl } to this get revoke_again
 assert revoke_again.status = 404
 
 | ---- User-selected modes: no per-command grant required in Auto ----
@@ -308,8 +325,8 @@ send Deliver { kind = "TerminalStep", step = { id = "mode-auto", argv = ["pwd"],
 send Workers to this get after_auto
 assert after_auto.count = before_auto.count + 1
 send Call { method = "GET", path = "/v1/state", body = "", bearer = view } to this get auto_state
-assert auto_state.value.work.stage = "running"
-assert auto_state.value.work.approval_mode = "auto"
+assert auto_state.work.stage = "running"
+assert auto_state.work.approval_mode = "auto"
 send AbandonWork { detail = "test ends auto work", can_report = true } to this
 send Forget to http
 send Alive { alive = true, code = null } to proc
@@ -334,35 +351,36 @@ assert duplicate_auto.report.state = "rejected"
 send Reply { body = "{\"_class\":\"DeviceRevoked\",\"device_id\":\"srv-1\",\"replayed\":false}" } to http
 send Call { method = "POST", path = "/v1/device/revoke", body = "{}", bearer = ctl } to this get unenrolled
 assert unenrolled.status = 200
-assert unenrolled.value.confirmed_by_gateway
+assert unenrolled.value.confirmed_by_gateway = true
 send Posts to this get revoke_posts
 send Classes { posts = revoke_posts.items } to this get revoke_classes
 assert revoke_classes.items = ["Open:RevokeSelf"]
 send Call { method = "POST", path = "/v1/attach", body = "{\"client\":\"viewer\",\"approvals\":false}", bearer = key } to this get after_unenroll
-assert not after_unenroll.value.state.paired
-assert not after_unenroll.value.state.headless
+assert after_unenroll.state.paired = false
+assert after_unenroll.state.headless = false
 send Deliver { kind = "TerminalStep", step = { id = "s-10", argv = ["ls"], cwd = "/srv/app", device_id = "srv-1" } } to this get after_device
 assert after_device.posts = []
 
 | ---- A restart reloads the headless identity, its grants and seen steps ----
 
 send Get { name = "HOME" } to system_env get home
-state = home.value + "/.local/state/mike-service"
+saved_in = (home.value as String) + "/.local/state/mike-service"
 send Get { name = "MIKE_SERVICE_STATE_DIR", default = "" } to system_env get chosen
-if chosen.value ≠ "", state = chosen.value
+if chosen.value ≠ "", saved_in = chosen.value as String
 future = 4102444800
 send Stringify { value = [{ id = "g-saved", owner = "ada@example.test", device_id = "srv-1", root = "/srv/app", run = [["ls"]], ask = [], created_at = 1, expires_at = future, timeout_seconds = 60, missing = [] }] } to json get saved_grants
-send Respond { command = "cat", arg = state + "/mode", stdout = "headless", code = 0 } to proc
-send Respond { command = "cat", arg = state + "/owner", stdout = "ada@example.test", code = 0 } to proc
-send Respond { command = "cat", arg = state + "/device_id", stdout = "srv-1", code = 0 } to proc
-send Respond { command = "cat", arg = state + "/credential", stdout = secret, code = 0 } to proc
-send Respond { command = "cat", arg = state + "/grants", stdout = saved_grants.value, code = 0 } to proc
-send Respond { command = "cat", arg = state + "/seen", stdout = "[\"s-1\",\"s-11\"]", code = 0 } to proc
+send Respond { command = "cat", arg = saved_in + "/mode", stdout = "headless", code = 0 } to proc
+send Respond { command = "cat", arg = saved_in + "/owner", stdout = "ada@example.test", code = 0 } to proc
+send Respond { command = "cat", arg = saved_in + "/device_id", stdout = "srv-1", code = 0 } to proc
+send Respond { command = "cat", arg = saved_in + "/credential", stdout = secret, code = 0 } to proc
+send Respond { command = "cat", arg = saved_in + "/grants", stdout = saved_grants.value, code = 0 } to proc
+send Respond { command = "cat", arg = saved_in + "/seen", stdout = "[\"s-1\",\"s-11\"]", code = 0 } to proc
 send LoadHeadless to this get reloaded
-assert reloaded is HeadlessLoaded
+assert reloaded ∈ HeadlessLoaded
 send Deliver { kind = "TerminalStep", step = { id = "s-11", argv = ["ls"], cwd = "/srv/app", device_id = "srv-1", grant_id = "g-saved", confirmed = false } } to this get seen_before_restart
-assert seen_before_restart.posts[0].particle.grants[0].id = "g-saved"
-send Includes { text = seen_before_restart.report.stderr, needle = "delivered again" } to this get not_repeated
+saved_told = seen_before_restart.posts[0].particle.grants as Array of Object
+assert saved_told[0].id = "g-saved"
+send Includes { text = seen_before_restart.report.stderr as String, needle = "delivered again" } to this get not_repeated
 assert not_repeated.yes
 
 | ---- One call per pulse, paced by the server (ticket 352) ----

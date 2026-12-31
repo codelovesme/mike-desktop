@@ -9,25 +9,42 @@ link "support/server_mock.so" as local
 link "support/timer_mock.so" as clock
 link "../.code/modules/json.so" as json
 link "../.code/modules/strings.so" as strs
+link "../.code/modules/arrays.so" as lists
 link "../.code/modules/env.so" as system_env
 link "../src/files.gene.code"
 link "../src/companion.gene.code"
 
-Call { method, path, body, bearer, extra } =>
-    headers = { host = "127.0.0.1:40123", "x-mike-protocol" = "1", authorization = "Bearer " + bearer } + extra
+| A client's answer as the tests read it: the whole of it, and its state and
+| work (empty when there is none).
+Call { method ∈ String, path ∈ String, body ∈ String, bearer ∈ Any, extra ∈ Object } =>
+    headers = { host = "127.0.0.1:40123", "x-mike-protocol" = "1", authorization = "Bearer " + (bearer as String) } + extra
     send Request { method = method, path = path, body = body, headers = headers } to this get answered
     send Parse { text = answered.body } to json get parsed
-    return Called { status = answered.status, value = parsed.value }
+    value = parsed.value as Object
+    state ∈ Object = {}
+    if value.state ∈ Object, state = value.state
+    work ∈ Object = {}
+    if state.work ∈ Object, work = state.work
+    if value.work ∈ Object, work = value.work
+    enrollment ∈ Object = {}
+    if value.enrollment ∈ Object, enrollment = value.enrollment
+    grant ∈ Object = {}
+    if value.grant ∈ Object, grant = value.grant
+    return Called { status = answered.status, value = value, state = state, work = work, enrollment = enrollment, grant = grant }
+
+| What goes out: an envelope, and the particle inside it.
+type Post = { particle ∈ Object, … }
 
 LastPost =>
     send Posted to http get record
-    send Length { value = record.items } to core get count
+    send Length { value = record.items } to lists get count
     send Parse { text = record.items[count.value - 1].body } to json get parsed
-    return LastPosted { value = parsed.value, count = count.value }
+    value = parsed.value as Object
+    return LastPosted { value = value, particle = value.particle as Object, count = count.value }
 
-Includes { text, needle } =>
-    send Length { value = text } to core get size
-    send Length { value = needle } to core get width
+Includes { text ∈ String, needle ∈ String } =>
+    send Length { value = text } to strs get size
+    send Length { value = needle } to strs get width
     i = 0
     loop
         if i + width.value > size.value
@@ -37,7 +54,7 @@ Includes { text, needle } =>
         i += 1
     return Inclusion { yes = false }
 
-Spawns { command } =>
+Spawns { command ∈ String } =>
     send Ran to proc get record
     found = []
     loop one over record.items
@@ -53,7 +70,7 @@ send Respond { command = "sh", arg = "", stdout = "4242\n", code = 0 } to proc
 send Respond { command = "uname", arg = "", stdout = "testhost\n", code = 0 } to proc
 send Respond { command = "cat", arg = "", stdout = "", code = 1 } to proc
 send StartService to this get started
-assert started is ServiceStarted
+assert started ∈ ServiceStarted
 key = "aaaaaaaabbbbccccdddd00000000000111111111222233334444555555555555"
 send Ran to proc get boot
 locked = false
@@ -67,10 +84,10 @@ assert published
 | A wrong uid or a group-readable directory refuses to start.
 send Respond { command = "stat", arg = "", stdout = "directory:1001:700\n", code = 0 } to proc
 send Configure to this get foreign
-assert foreign is NotConfigured
+assert foreign ∈ NotConfigured
 send Respond { command = "stat", arg = "", stdout = "directory:1000:750\n", code = 0 } to proc
 send Configure to this get shared
-assert shared is NotConfigured
+assert shared ∈ NotConfigured
 send Respond { command = "stat", arg = "", stdout = "directory:1000:700\n", code = 0 } to proc
 send Ran to proc get inspected
 modified = false
@@ -106,17 +123,17 @@ assert key_as_session.status = 401
 
 send Call { method = "POST", path = "/v1/attach", body = attach_body, bearer = key, extra = {} } to this get desktop
 assert desktop.status = 200
-assert desktop.value.state.connection = "signed_out"
+assert desktop.state.connection = "signed_out"
 send Call { method = "POST", path = "/v1/attach", body = "{\"client\":\"watcher\",\"approvals\":false}", bearer = key, extra = {} } to this get watcher
 assert watcher.status = 200
 assert watcher.value.session_token ≠ desktop.value.session_token
 desk = desktop.value.session_token
 watch = watcher.value.session_token
-assert watcher.value.state.clients = 2
+assert watcher.state.clients = 2
 | Hearing needs an account, like a question.
 send Call { method = "POST", path = "/v1/chat/hear", body = "{\"audio_base64\":\"UklGRg==\",\"format\":\"wav\"}", bearer = desk, extra = {} } to this get hear_signed_out
 assert hear_signed_out.status = 409 and hear_signed_out.value.error = "signed_out"
-assert watcher.value.state.approval_clients = 1
+assert watcher.state.approval_clients = 1
 
 | Connecting pairs this computer once; the credential never reaches a client.
 send Reply { body = "{\"_class\":\"Account\",\"email\":\"ada@example.test\",\"active\":true,\"verified\":true}" } to http
@@ -125,9 +142,9 @@ send Reply { body = "{\"_class\":\"DefaultDeviceSet\",\"device_id\":\"dev-1\"}" 
 send Reply { body = "{\"_class\":\"DeviceOnline\",\"device_id\":\"dev-1\",\"at\":1}" } to http
 send Call { method = "POST", path = "/v1/attach", body = "{\"client\":\"desktop\",\"approvals\":true,\"connect\":\"auto\",\"token\":\"tok-ada\"}", bearer = key, extra = {} } to this get third
 assert third.status = 200
-assert third.value.state.account = "ada@example.test"
-assert third.value.state.connection = "connected"
-assert third.value.state.paired
+assert third.state.account = "ada@example.test"
+assert third.state.connection = "connected"
+assert third.state.paired = true
 ada = third.value.session_token
 send Stringify { value = third.value } to json get visible
 send Includes { text = visible.value, needle = "secret-credential" } to this get credential_seen
@@ -141,13 +158,13 @@ send Reply { body = "{\"_class\":\"DeviceOnline\",\"device_id\":\"dev-1\",\"at\"
 send Reply { body = "{\"_class\":\"TerminalStep\",\"id\":\"step-1\",\"argv\":[\"pwd\"],\"cwd\":\"/tmp\",\"device_id\":\"dev-1\"}" } to http
 send ServiceTick to this
 send Call { method = "GET", path = "/v1/state", body = "", bearer = watch, extra = {} } to this get watched
-assert watched.value.work.id = "step-1"
-assert watched.value.work.approval_id = ""
+assert watched.work.id = "step-1"
+assert watched.work.approval_id = ""
 send Call { method = "GET", path = "/v1/state", body = "", bearer = desk, extra = {} } to this get shown
-approval = shown.value.work.approval_id
+approval = shown.work.approval_id
 assert approval ≠ ""
-assert shown.value.work.claim = "none"
-assert shown.value.work.argv = ["pwd"]
+assert shown.work.claim = "none"
+assert shown.work.argv = ["pwd"]
 send Call { method = "POST", path = "/v1/approvals/claim", body = "{\"approval_id\":\"$approval\"}", bearer = watch, extra = {} } to this get watcher_claim
 assert watcher_claim.status = 403
 send Call { method = "POST", path = "/v1/approvals/claim", body = "{\"approval_id\":\"$approval\"}", bearer = desk, extra = {} } to this get claimed
@@ -156,7 +173,7 @@ send Call { method = "POST", path = "/v1/approvals/answer", body = "{\"approval_
 assert cross_talk.status = 409
 assert cross_talk.value.error = "claimed_elsewhere"
 send Call { method = "GET", path = "/v1/state", body = "", bearer = ada, extra = {} } to this get other_view
-assert other_view.value.work.claim = "other"
+assert other_view.work.claim = "other"
 
 | Closing the claiming window releases the claim; nothing runs or declines.
 send Call { method = "POST", path = "/v1/detach", body = "{}", bearer = desk, extra = {} } to this get detached
@@ -164,12 +181,12 @@ assert detached.status = 200
 send Call { method = "GET", path = "/v1/state", body = "", bearer = desk, extra = {} } to this get gone
 assert gone.status = 401
 send Call { method = "GET", path = "/v1/state", body = "", bearer = ada, extra = {} } to this get released
-assert released.value.work.claim = "none"
-assert released.value.work.stage = "awaiting_approval"
+assert released.work.claim = "none"
+assert released.work.stage = "awaiting_approval"
 send Spawns { command = "/bin/sh" } to this get none_yet
 assert none_yet.items = []
 send LastPost to this get before_answer
-assert before_answer.value.particle._class = "ClaimTask"
+assert before_answer.particle._class = "ClaimTask"
 
 | ---- The new claimant approves; the service runs the worker ----
 
@@ -177,7 +194,7 @@ send Call { method = "POST", path = "/v1/approvals/answer", body = "{\"approval_
 assert approved.status = 200
 assert approved.value.stage = "running"
 send Spawns { command = "/bin/sh" } to this get workers
-send Length { value = workers.items } to core get worker_count
+send Length { value = workers.items } to lists get worker_count
 assert worker_count.value = 1
 assert workers.items[0].args[0] = "-c"
 assert workers.items[0].args[2] = "/svc/adapters/terminal_worker.py"
@@ -193,7 +210,7 @@ assert again.status = 409
 assert again.value.error = "already_decided"
 assert again.value.decision = "approve"
 send Spawns { command = "/bin/sh" } to this get still_one
-send Length { value = still_one.items } to core get still_count
+send Length { value = still_one.items } to lists get still_count
 assert still_count.value = 1
 
 | Stop needs an approval-capable client and signals the worker with TERM.
@@ -213,16 +230,16 @@ send Respond { command = "cat", arg = "--", stdout = "{\"state\":\"cancelled\"}"
 send Reply { body = "{\"_class\":\"TaskCompleted\",\"id\":\"step-1\",\"replayed\":false}" } to http
 send WorkerTick { id = "step-1" } to this
 send LastPost to this get reported
-assert reported.value.particle._class = "CompleteTerminalStep"
-assert reported.value.particle.id = "step-1"
-assert reported.value.particle.state = "cancelled"
-assert reported.value.particle.stderr = "stopped locally"
+assert reported.particle._class = "CompleteTerminalStep"
+assert reported.particle.id = "step-1"
+assert reported.particle.state = "cancelled"
+assert reported.particle.stderr = "stopped locally"
 assert reported.value.token = "tok-ada"
 send Call { method = "GET", path = "/v1/state", body = "", bearer = ada, extra = {} } to this get after_stop
 assert after_stop.value.work = null
-send Length { value = after_stop.value.activity } to core get entries
-assert after_stop.value.activity[entries.value - 1].kind = "result"
-assert after_stop.value.activity[entries.value - 1].state = "cancelled"
+activity = after_stop.value.activity as Array of Object
+assert activity[length - 1].kind = "result"
+assert activity[length - 1].state = "cancelled"
 
 | The worker bounds output (UTF-8 bytes, adapters/terminal_worker.py); the
 | service reports what it observed without cutting it again.
@@ -231,12 +248,12 @@ send Reply { body = "{\"_class\":\"DeviceOnline\",\"device_id\":\"dev-1\",\"at\"
 send Reply { body = "{\"_class\":\"TerminalStep\",\"id\":\"step-wide\",\"argv\":[\"cat\",\"wide.txt\"],\"cwd\":\"/tmp\",\"device_id\":\"dev-1\"}" } to http
 send ServiceTick to this
 send Call { method = "GET", path = "/v1/state", body = "", bearer = ada, extra = {} } to this get wide_task
-wide_approval = wide_task.value.work.approval_id
+wide_approval = wide_task.work.approval_id
 send Call { method = "POST", path = "/v1/approvals/answer", body = "{\"approval_id\":\"$wide_approval\",\"decision\":\"approve\"}", bearer = ada, extra = {} } to this get wide_started
 assert wide_started.value.stage = "running"
 wide = ""
 loop
-    send Length { value = wide } to core get grown
+    send Length { value = wide } to strs get grown
     if grown.value ≥ 4500, break
     wide += "é"
 send Stringify { value = { state = "completed", exit_code = 0, stdout = wide, stderr = "" } } to json get wide_result
@@ -245,8 +262,8 @@ send Respond { command = "cat", arg = "--", stdout = wide_result.value, code = 0
 send Reply { body = "{\"_class\":\"TaskCompleted\",\"id\":\"step-wide\",\"replayed\":false}" } to http
 send WorkerTick { id = "step-wide" } to this
 send LastPost to this get wide_report
-assert wide_report.value.particle.id = "step-wide"
-assert wide_report.value.particle.stdout = wide
+assert wide_report.particle.id = "step-wide"
+assert wide_report.particle.stdout = wide
 
 | ---- No approval-capable client: the task waits, then reports it did not run ----
 
@@ -256,20 +273,20 @@ send Reply { body = "{\"_class\":\"DeviceOnline\",\"device_id\":\"dev-1\",\"at\"
 send Reply { body = "{\"_class\":\"TerminalStep\",\"id\":\"step-2\",\"argv\":[\"rm\",\"-rf\",\"/tmp/x\"],\"cwd\":\"/tmp\",\"device_id\":\"dev-1\"}" } to http
 send ServiceTick to this
 send Call { method = "GET", path = "/v1/state", body = "", bearer = watch, extra = {} } to this get unattended
-assert unattended.value.work.id = "step-2"
+assert unattended.work.id = "step-2"
 assert unattended.value.approval_clients = 0
 send Timestamp to core get later
 send AdvanceWork { now = later.value + 100 } to this
 send Call { method = "GET", path = "/v1/state", body = "", bearer = watch, extra = {} } to this get still_waiting
-assert still_waiting.value.work.stage = "awaiting_approval"
+assert still_waiting.work.stage = "awaiting_approval"
 send Reply { body = "{\"_class\":\"TaskCompleted\",\"id\":\"step-2\",\"replayed\":false}" } to http
 send AdvanceWork { now = later.value + 300 } to this
 send LastPost to this get expired
-assert expired.value.particle.id = "step-2"
-assert expired.value.particle.state = "cancelled"
+assert expired.particle.id = "step-2"
+assert expired.particle.state = "cancelled"
 | Two workers so far (step-1, step-wide); step-2 never started one.
 send Spawns { command = "/bin/sh" } to this get never_ran
-send Length { value = never_ran.items } to core get never_count
+send Length { value = never_ran.items } to lists get never_count
 assert never_count.value = 2
 
 | ---- Guided file task: the person picks the folder and approves the exact
@@ -281,9 +298,9 @@ send Reply { body = "{\"_class\":\"DeviceOnline\",\"device_id\":\"dev-1\",\"at\"
 send Reply { body = "{\"_class\":\"InterfaceTask\",\"id\":\"file-1\",\"goal\":\"open /etc/shadow and invoice\",\"device_id\":\"dev-1\"}" } to http
 send ServiceTick to this
 send Call { method = "GET", path = "/v1/state", body = "", bearer = filer_token, extra = {} } to this get file_task
-assert file_task.value.work.kind = "file"
-assert file_task.value.work.goal = "open /etc/shadow and invoice"
-search_approval = file_task.value.work.approval_id
+assert file_task.work.kind = "file"
+assert file_task.work.goal = "open /etc/shadow and invoice"
+search_approval = file_task.work.approval_id
 send Say { stdout = "/tmp/allowed/invoice.pdf\n" } to proc
 send Call { method = "POST", path = "/v1/approvals/answer", body = "{\"approval_id\":\"$search_approval\",\"decision\":\"approve\",\"folder\":\"/tmp/allowed\",\"query\":\"invoice\"}", bearer = filer_token, extra = {} } to this get searched
 assert searched.value.stage = "file_confirm"
@@ -301,9 +318,9 @@ send Reply { body = "{\"_class\":\"TaskCompleted\",\"id\":\"file-1\",\"replayed\
 send Call { method = "POST", path = "/v1/approvals/answer", body = "{\"approval_id\":\"$exact_approval\",\"decision\":\"decline\"}", bearer = filer_token, extra = {} } to this get file_declined
 assert file_declined.value.stage = "declined"
 send LastPost to this get decline_report
-assert decline_report.value.particle._class = "CompleteTask"
-assert decline_report.value.particle.outcome = "declined"
-assert decline_report.value.particle.detail = "the person declined to open the file"
+assert decline_report.particle._class = "CompleteTask"
+assert decline_report.particle.outcome = "declined"
+assert decline_report.particle.detail = "the person declined to open the file"
 send Spawns { command = "/usr/bin/python3" } to this get no_opener
 assert no_opener.items = []
 
@@ -311,7 +328,7 @@ send Reply { body = "{\"_class\":\"DeviceOnline\",\"device_id\":\"dev-1\",\"at\"
 send Reply { body = "{\"_class\":\"InterfaceTask\",\"id\":\"file-2\",\"goal\":\"open the invoice\",\"device_id\":\"dev-1\"}" } to http
 send ServiceTick to this
 send Call { method = "GET", path = "/v1/state", body = "", bearer = filer_token, extra = {} } to this get file_two
-second_search = file_two.value.work.approval_id
+second_search = file_two.work.approval_id
 send Say { stdout = "/tmp/allowed/invoice.pdf\n" } to proc
 send Call { method = "POST", path = "/v1/approvals/answer", body = "{\"approval_id\":\"$second_search\",\"decision\":\"approve\",\"folder\":\"/tmp/allowed\",\"query\":\"invoice\"}", bearer = filer_token, extra = {} } to this get second_found
 second_exact = second_found.value.approval_id
@@ -321,15 +338,15 @@ send Alive { alive = true, code = null } to proc
 send Call { method = "POST", path = "/v1/approvals/answer", body = "{\"approval_id\":\"$second_exact\",\"decision\":\"approve\"}", bearer = filer_token, extra = {} } to this get opening
 assert opening.value.stage = "opening"
 send Spawns { command = "/usr/bin/python3" } to this get openers
-send Length { value = openers.items } to core get opener_count
+send Length { value = openers.items } to lists get opener_count
 assert opener_count.value = 1
 assert openers.items[0].args = ["/svc/adapters/secure_open.py", "/tmp/allowed", "/tmp/allowed/invoice.pdf"]
 send Alive { alive = false, code = 0 } to proc
 send Reply { body = "{\"_class\":\"TaskCompleted\",\"id\":\"file-2\",\"replayed\":false}" } to http
 send WorkerTick { id = "file-2" } to this
 send LastPost to this get opened_report
-assert opened_report.value.particle.outcome = "opened"
-assert opened_report.value.particle.detail = "/tmp/allowed/invoice.pdf"
+assert opened_report.particle.outcome = "opened"
+assert opened_report.particle.detail = "/tmp/allowed/invoice.pdf"
 send Call { method = "POST", path = "/v1/detach", body = "{}", bearer = filer_token, extra = {} } to this
 
 | ---- Chat turns belong to the session that started them ----
@@ -352,14 +369,15 @@ assert resumed.status = 200
 nonce = resumed.value.confirmation_id
 assert nonce ≠ ""
 send LastPost to this get resume_post
-assert resume_post.value.particle._class = "Progress"
+assert resume_post.particle._class = "Progress"
 send Call { method = "POST", path = "/v1/chat/confirm", body = "{\"turn_id\":\"turn-1\",\"yes\":true,\"confirmation_id\":\"stale\"}", bearer = watch, extra = {} } to this get stale_cli_question
 assert stale_cli_question.status = 409
 send Reply { body = "{\"_class\":\"Confirmed\",\"sent\":true}" } to http
 send Call { method = "POST", path = "/v1/chat/confirm", body = "{\"turn_id\":\"turn-1\",\"yes\":true,\"confirmation_id\":\"$nonce\"}", bearer = watch, extra = {} } to this get confirmed
-assert confirmed.value.sent
+assert confirmed.value.sent = true
 send LastPost to this get confirm_post
-assert confirm_post.value.particle.expected_pending.fields.version = "v1"
+pending = confirm_post.particle.expected_pending as { fields ∈ Object, … }
+assert pending.fields.version = "v1"
 send Call { method = "POST", path = "/v1/chat/confirm", body = "{\"turn_id\":\"turn-1\",\"yes\":true,\"confirmation_id\":\"$nonce\"}", bearer = watch, extra = {} } to this get duplicate_yes
 assert duplicate_yes.status = 409
 send Reply { body = "{\"_class\":\"Unknown\",\"turn_id\":\"another-owner\"}" } to http
@@ -368,7 +386,7 @@ assert foreign_resume.status = 404
 send Reply { body = "{\"_class\":\"Thinking\",\"turn_id\":\"project-turn\"}" } to http
 send Call { method = "POST", path = "/v1/chat/ask", body = "{\"text\":\"check the project\",\"workspace\":\"/srv/project\"}", bearer = asker_token, extra = {} } to this get project_ask
 send LastPost to this get project_post
-assert project_post.value.particle.workspace = "/srv/project"
+assert project_post.particle.workspace = "/srv/project"
 
 | Editor registrations belong to the original client, not another session
 | that explicitly resumes the same central conversation.
@@ -376,13 +394,15 @@ send Reply { body = "{\"_class\":\"Thinking\",\"turn_id\":\"editor-turn\"}" } to
 send Call { method = "POST", path = "/v1/chat/ask", body = "{\"text\":\"edit in IDE\",\"workspace\":\"/project\",\"editor\":{\"mode\":\"edit\",\"context\":\"unsaved buffer\"}}", bearer = asker_token, extra = {} } to this get editor_ask
 assert editor_ask.status = 200
 send LastPost to this get registered
-assert registered.value.particle.editor.mode = "edit"
-assert registered.value.particle.editor.binding ≠ ""
+editor = registered.particle.editor as Object
+assert editor.mode = "edit"
+assert editor.binding ≠ ""
 send Reply { body = "{\"_class\":\"Turn\",\"turn_id\":\"editor-turn\",\"stage\":\"waiting_editor\",\"pending\":null,\"steps\":[],\"editor_request\":{\"id\":\"r1\",\"class\":\"ReadBuffer\",\"fields\":{\"path\":\"a.code\"}}}" } to http
 send Call { method = "POST", path = "/v1/chat/progress", body = "{\"turn_id\":\"editor-turn\"}", bearer = asker_token, extra = {} } to this get editor_progress
-assert editor_progress.value.editor_request.id = "r1"
+asked_editor = editor_progress.value.editor_request as Object
+assert asked_editor.id = "r1"
 send LastPost to this get renewal
-assert renewal.value.particle.binding = registered.value.particle.editor.binding
+assert renewal.particle.binding = editor.binding
 send Reply { body = "{\"_class\":\"Turn\",\"turn_id\":\"editor-turn\",\"stage\":\"waiting_editor\",\"pending\":null,\"steps\":[],\"editor_request\":{\"id\":\"r1\"}}" } to http
 send Call { method = "POST", path = "/v1/chat/resume", body = "{\"turn_id\":\"editor-turn\"}", bearer = watch, extra = {} } to this get editor_observer
 assert editor_observer.status = 200 and editor_observer.value.editor_request = null
@@ -390,21 +410,22 @@ send Call { method = "POST", path = "/v1/editor/result", body = "{\"turn_id\":\"
 assert editor_foreign.status = 403
 send Reply { body = "{\"_class\":\"EditorAcknowledged\",\"id\":\"r1\"}" } to http
 send Call { method = "POST", path = "/v1/editor/result", body = "{\"turn_id\":\"editor-turn\",\"id\":\"r1\",\"result\":{\"state\":\"buffer_only\"}}", bearer = asker_token, extra = {} } to this get editor_delivered
-assert editor_delivered.value.acknowledged
+assert editor_delivered.value.acknowledged = true
 send LastPost to this get editor_report
-assert editor_report.value.particle.binding = registered.value.particle.editor.binding
-assert editor_report.value.particle.editor_result.state = "buffer_only"
+assert editor_report.particle.binding = editor.binding
+relayed = editor_report.particle.editor_result as Object
+assert relayed.state = "buffer_only"
 send Reply { body = "{\"_class\":\"EditorClosed\"}" } to http
 send Call { method = "POST", path = "/v1/editor/close", body = "{\"turn_id\":\"editor-turn\"}", bearer = asker_token, extra = {} } to this get editor_closed
-assert editor_closed.value.acknowledged
+assert editor_closed.value.acknowledged = true
 
 | A recording becomes words through Mike's Hear; nothing else is asked.
 send Reply { body = "{\"_class\":\"Heard\",\"text\":\"open the readme\"}" } to http
 send Call { method = "POST", path = "/v1/chat/hear", body = "{\"audio_base64\":\"UklGRg==\",\"format\":\"wav\"}", bearer = asker_token, extra = {} } to this get heard
 assert heard.status = 200 and heard.value.text = "open the readme"
 send LastPost to this get hear_post
-assert hear_post.value.particle._class = "Hear"
-assert hear_post.value.particle.format = "wav" and hear_post.value.particle.audio_base64 = "UklGRg=="
+assert hear_post.particle._class = "Hear"
+assert hear_post.particle.format = "wav" and hear_post.particle.audio_base64 = "UklGRg=="
 send Call { method = "POST", path = "/v1/chat/hear", body = "{\"audio_base64\":\"\",\"format\":\"wav\"}", bearer = asker_token, extra = {} } to this get unheard
 assert unheard.status = 400
 send Call { method = "POST", path = "/v1/chat/hear", body = "{\"audio_base64\":\"UklGRg==\",\"format\":\"mp3\"}", bearer = asker_token, extra = {} } to this get odd_format
@@ -418,10 +439,10 @@ send Call { method = "POST", path = "/v1/chat/compact", body = "{}", bearer = as
 assert compact_unnamed.status = 400
 send Reply { body = "{\"_class\":\"Compacting\",\"conversation_id\":\"conv-1\"}" } to http
 send Call { method = "POST", path = "/v1/chat/compact", body = "{\"conversation_id\":\"conv-1\"}", bearer = asker_token, extra = {} } to this get compacted
-assert compacted.status = 200 and compacted.value.compacting and compacted.value.conversation_id = "conv-1"
+assert compacted.status = 200 and compacted.value.compacting = true and compacted.value.conversation_id = "conv-1"
 send LastPost to this get compact_post
-assert compact_post.value.particle._class = "CompactConversation"
-assert compact_post.value.particle.conversation_id = "conv-1"
+assert compact_post.particle._class = "CompactConversation"
+assert compact_post.particle.conversation_id = "conv-1"
 send Reply { body = "{\"_class\":\"Rejected\",\"reason\":\"nothing to compact yet\"}" } to http
 send Call { method = "POST", path = "/v1/chat/compact", body = "{\"conversation_id\":\"conv-1\"}", bearer = asker_token, extra = {} } to this get too_early
 assert too_early.status = 409 and too_early.value.message = "nothing to compact yet"
@@ -437,20 +458,20 @@ send Reply { body = "{\"_class\":\"ConversationRenamed\",\"conversation_id\":\"c
 send Call { method = "POST", path = "/v1/chat/rename", body = "{\"conversation_id\":\"conv-1\",\"title\":\" Desk \"}", bearer = asker_token, extra = {} } to this get renamed
 assert renamed.status = 200 and renamed.value.title = "Desk"
 send LastPost to this get rename_post
-assert rename_post.value.particle._class = "RenameConversation" and rename_post.value.particle.title = " Desk "
+assert rename_post.particle._class = "RenameConversation" and rename_post.particle.title = " Desk "
 send Reply { body = "{\"_class\":\"Rejected\",\"reason\":\"that title looks like a password or key\"}" } to http
 send Call { method = "POST", path = "/v1/chat/rename", body = "{\"conversation_id\":\"conv-1\",\"title\":\"x\"}", bearer = asker_token, extra = {} } to this get rename_refused
 assert rename_refused.status = 409 and rename_refused.value.message = "that title looks like a password or key"
 send Reply { body = "{\"_class\":\"ConversationArchived\",\"conversation_id\":\"conv-1\",\"archived\":true}" } to http
 send Call { method = "POST", path = "/v1/chat/archive", body = "{\"conversation_id\":\"conv-1\"}", bearer = asker_token, extra = {} } to this get put_away
-assert put_away.status = 200 and put_away.value.archived
+assert put_away.status = 200 and put_away.value.archived = true
 send LastPost to this get archive_post
-assert archive_post.value.particle._class = "ArchiveConversation" and archive_post.value.particle.archived
+assert archive_post.particle._class = "ArchiveConversation" and archive_post.particle.archived = true
 send Reply { body = "{\"_class\":\"ConversationArchived\",\"conversation_id\":\"conv-1\",\"archived\":false}" } to http
 send Call { method = "POST", path = "/v1/chat/archive", body = "{\"conversation_id\":\"conv-1\",\"archived\":false}", bearer = asker_token, extra = {} } to this get brought_back
-assert brought_back.status = 200 and not brought_back.value.archived
+assert brought_back.status = 200 and brought_back.value.archived = false
 send LastPost to this get unarchive_post
-assert not unarchive_post.value.particle.archived
+assert unarchive_post.particle.archived = false
 | (The list also asks for device names afterwards, so read its first post.)
 send Forget to http
 send Reply { body = "{\"_class\":\"ConversationList\",\"ok\":true,\"items\":[],\"has_more\":false}" } to http
@@ -458,12 +479,13 @@ send Call { method = "POST", path = "/v1/chat/conversations", body = "{\"device\
 assert archived_list.status = 200
 send Posted to http get list_posts
 send Parse { text = list_posts.items[0].body } to json get list_post
-assert list_post.value.particle._class = "Conversations" and list_post.value.particle.archived
+listed = list_post.value as Post
+assert listed.particle._class = "Conversations" and listed.particle.archived = true
 send Reply { body = "{\"_class\":\"ConversationDeleted\",\"conversation_id\":\"conv-1\",\"deleted\":3}" } to http
 send Call { method = "POST", path = "/v1/chat/delete", body = "{\"conversation_id\":\"conv-1\"}", bearer = asker_token, extra = {} } to this get deleted
 assert deleted.status = 200 and deleted.value.deleted = 3
 send LastPost to this get delete_post
-assert delete_post.value.particle._class = "DeleteConversation" and delete_post.value.particle.conversation_id = "conv-1"
+assert delete_post.particle._class = "DeleteConversation" and delete_post.particle.conversation_id = "conv-1"
 send Call { method = "POST", path = "/v1/chat/delete", body = "{}", bearer = asker_token, extra = {} } to this get delete_unnamed
 assert delete_unnamed.status = 400
 send Reply { body = "{\"_class\":\"Busy\",\"turn_id\":\"turn-run\",\"conversation_id\":\"conv-1\",\"reason\":\"Mike is still working\"}" } to http
@@ -475,7 +497,7 @@ send Reply { body = "{\"_class\":\"Speaking\",\"reading_id\":\"read-1\"}" } to h
 send Call { method = "POST", path = "/v1/chat/read", body = "{\"text\":\"Hello\"}", bearer = asker_token, extra = {} } to this get reading
 assert reading.status = 200 and reading.value.reading_id = "read-1"
 send LastPost to this get read_post
-assert read_post.value.particle._class = "Read" and read_post.value.particle.text = "Hello"
+assert read_post.particle._class = "Read" and read_post.particle.text = "Hello"
 send Call { method = "POST", path = "/v1/chat/spoken", body = "{\"reading_id\":\"read-1\"}", bearer = watch, extra = {} } to this get foreign_speech
 assert foreign_speech.status = 403
 send Reply { body = "{\"_class\":\"Speech\",\"stage\":\"ready\",\"audio_base64\":\"UklGRg==\",\"format\":\"wav\",\"reason\":\"\"}" } to http
@@ -492,7 +514,7 @@ send Reply { body = "{\"_class\":\"TerminalStep\",\"id\":\"step-3\",\"argv\":[\"
 send ServiceTick to this
 send Alive { alive = true, code = null } to proc
 send Call { method = "GET", path = "/v1/state", body = "", bearer = asker_token, extra = {} } to this get third_task
-third_approval = third_task.value.work.approval_id
+third_approval = third_task.work.approval_id
 send Call { method = "POST", path = "/v1/approvals/answer", body = "{\"approval_id\":\"$third_approval\",\"decision\":\"approve\"}", bearer = asker_token, extra = {} } to this get sleeping
 assert sleeping.value.stage = "running"
 send Reply { body = "{\"_class\":\"Account\",\"email\":\"bob@example.test\",\"active\":true,\"verified\":true}" } to http
@@ -506,15 +528,16 @@ send Reply { body = "{\"_class\":\"DefaultDeviceSet\",\"device_id\":\"dev-2\"}" 
 send Reply { body = "{\"_class\":\"DeviceOnline\",\"device_id\":\"dev-2\",\"at\":5}" } to http
 send Call { method = "POST", path = "/v1/attach", body = "{\"client\":\"desktop\",\"approvals\":true,\"connect\":\"switch\",\"token\":\"tok-bob\"}", bearer = key, extra = {} } to this get switched
 assert switched.status = 200
-assert switched.value.state.account = "bob@example.test"
-assert switched.value.state.activity = []
-assert switched.value.state.work = null
+assert switched.state.account = "bob@example.test"
+assert switched.state.activity = []
+assert switched.state.work = null
 send Posted to http get switch_posts
 cancelled_for_ada = false
 loop one over switch_posts.items
-    send Parse { text = one.body } to json get sent
-    if sent.value.particle._class = "CompleteTerminalStep" and sent.value.particle.id = "step-3"
-        cancelled_for_ada = sent.value.token = "tok-ada" and sent.value.particle.credential = "secret-credential" and sent.value.particle.state = "cancelled"
+    send Parse { text = one.body } to json get parsed_post
+    sent = parsed_post.value as Post
+    if sent.particle._class = "CompleteTerminalStep" and sent.particle.id = "step-3"
+        cancelled_for_ada = sent.token = "tok-ada" and sent.particle.credential = "secret-credential" and sent.particle.state = "cancelled"
 assert cancelled_for_ada
 send Ran to proc get killed
 forced = false
@@ -553,22 +576,22 @@ assert latched.value.error = "connect_required"
 
 send Call { method = "POST", path = "/v1/attach", body = attach_body, bearer = key, extra = {} } to this get last
 send Call { method = "POST", path = "/v1/signout", body = "{}", bearer = last.value.session_token, extra = {} } to this get signed_out
-assert signed_out.value.signed_out
+assert signed_out.value.signed_out = true
 send Call { method = "GET", path = "/v1/state", body = "", bearer = last.value.session_token, extra = {} } to this get after_signout
 assert after_signout.value.reason = "signed_out"
 
 | ---- Saved-account restore, outage retry, refresh and refusal (ticket 197) ----
 send Get { name = "HOME", default = "" } to system_env get fixture_home
-fixture_state = fixture_home.value + "/.local/state/mike-service"
+fixture_state = (fixture_home.value as String) + "/.local/state/mike-service"
 send Respond { command = "/usr/bin/python3", arg = "read", stdout = "{\"version\":1,\"host\":\"https://apps.codeloves.me\",\"owner\":\"ada@example.test\",\"device_id\":\"dev-1\",\"token\":\"tok-ada\"}", code = 0 } to proc
 send Respond { command = "cat", arg = fixture_state + "/owner", stdout = "ada@example.test", code = 0 } to proc
 send Respond { command = "cat", arg = fixture_state + "/device_id", stdout = "dev-1", code = 0 } to proc
 send Respond { command = "cat", arg = fixture_state + "/credential", stdout = "secret-credential", code = 0 } to proc
 send LoadAccountSession to this get queued_session
-assert queued_session is SessionQueued
+assert queued_session ∈ SessionQueued
 send Forget to http
 send MaintainAccount { now = 100 } to this get offline_restore
-assert offline_restore is SessionWaiting
+assert offline_restore ∈ SessionWaiting
 send Posted to http get offline_attempts
 assert offline_attempts.items ≠ []
 send MaintainAccount { now = 110 } to this
@@ -577,23 +600,24 @@ assert bounded_attempts.items = offline_attempts.items
 send Reply { body = "{\"_class\":\"Account\",\"email\":\"ada@example.test\",\"active\":true,\"verified\":true}" } to http
 send Reply { body = "{\"_class\":\"SignedIn\",\"email\":\"ada@example.test\",\"token\":\"restored-token\",\"verified\":true}" } to http
 send MaintainAccount { now = 131 } to this get restored_session
-assert restored_session is SessionMaintained
+assert restored_session ∈ SessionMaintained
 send Reply { body = "{\"_class\":\"SignedIn\",\"email\":\"ada@example.test\",\"token\":\"refreshed-token\",\"verified\":true}" } to http
 send MaintainAccount { now = 4000 } to this
 send Ran to proc get refreshed_store
 stored_refresh = false
 leaked_refresh = false
 loop command over refreshed_store.items
-    if command.command = "/usr/bin/python3" and command.args[1] = "write"
+    if command.command = "/usr/bin/python3" and command.args[1] = "write" and command.stdin ≠ null
         send Parse { text = command.stdin } to json get record
-        if record.value.token = "refreshed-token", stored_refresh = true
+        kept = record.value as Object
+        if kept.token = "refreshed-token", stored_refresh = true
     send Includes { text = "$command.args", needle = "refreshed-token" } to this get in_argv
     if in_argv.yes, leaked_refresh = true
 assert stored_refresh
 assert not leaked_refresh
 send Reply { body = "{\"_class\":\"Denied\",\"reason\":\"expired\"}" } to http
 send MaintainAccount { now = 8000 } to this get expired_session
-assert expired_session is SessionRefused
+assert expired_session ∈ SessionRefused
 send Ran to proc get expired_store
 removed_session = false
 loop command over expired_store.items
@@ -602,5 +626,5 @@ assert removed_session
 
 send Respond { command = "/usr/bin/python3", arg = "remove", stdout = "", code = 1 } to proc
 send SignOut { detail = "test storage failure" } to this get failed_signout
-assert failed_signout is SignOutFailed
+assert failed_signout ∈ SignOutFailed
 send Respond { command = "/usr/bin/python3", arg = "remove", stdout = "{}", code = 0 } to proc

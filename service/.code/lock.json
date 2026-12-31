@@ -99,6 +99,39 @@
         "Cancel"
       ],
       "global": false
+    },
+    "arrays": {
+      "name": "arrays",
+      "version": "2.40.1",
+      "source": "https://github.com/codelovesme/code/releases/tag/v2.40.1",
+      "asset": "arrays-linux-x86_64.so",
+      "sha256": "69765c735b1e9cbe2658841d0c1487af5251cd935cd8575a8995b8898a1272c8",
+      "handlers": [
+        "Length",
+        "Contains",
+        "IndexOf",
+        "Reverse",
+        "Slice",
+        "Unique",
+        "Sort",
+        "Sum",
+        "Min",
+        "Max"
+      ],
+      "global": false,
+      "static_archive": {
+        "asset": "arrays-linux-x86_64.a",
+        "sha256": "e106efe7420698f6974807942d279df09015c2cffd554b278246b9c2006894eb",
+        "link": [
+          "-lgcc_s",
+          "-lutil",
+          "-lrt",
+          "-lpthread",
+          "-lm",
+          "-ldl",
+          "-lc"
+        ]
+      }
     }
   }
 }

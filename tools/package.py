@@ -76,6 +76,8 @@ def stage_service(stage: Path, version: str) -> None:
         if hashlib.sha256(path.read_bytes()).hexdigest() != pin["sha256"]:
             raise SystemExit(f"{module}: installed module differs from lockfile")
         shutil.copy2(path, staged / f"{module}.so")
+        # What it takes and answers: Code 3.0 asks for it beside the module.
+        shutil.copy2(path.with_suffix(".json"), staged / f"{module}.json")
     client = stage / "client"
     client.mkdir()
     for name in ("mike_service.py", "service_control.py", "images.py"):

@@ -11,6 +11,84 @@
 | before the nucleus, so these bindings exist before StartService runs.
 | files.gene.code holds the stateless file search and scope checks.
 
+type Session = {
+    id ∈ String
+    token ∈ String
+    client ∈ String
+    approvals ∈ Boolean
+    seen ∈ Number
+    generation ∈ Number
+    model ∈ Any
+    thinking ∈ Any
+    mode ∈ Any
+}
+type Report = { state ∈ String, exit_code ∈ Number ∪ Null, stdout ∈ String, stderr ∈ String, outcome ∈ String, detail ∈ String }
+type Work = {
+    id ∈ String
+    kind ∈ String
+    stage ∈ String
+    approval_id ∈ String
+    approver ∈ String
+    argv ∈ Array of String
+    cwd ∈ String
+    goal ∈ String
+    folder ∈ String
+    file ∈ String
+    claimed_at ∈ Number
+    deadline ∈ Number
+    started_at ∈ Number
+    pid ∈ Number
+    process_id ∈ String
+    request_path ∈ String
+    result_path ∈ String
+    stop_requested ∈ Boolean
+    report ∈ Report ∪ Null
+    report_until ∈ Number
+    grant_id ∈ String
+    approval_mode ∈ Any
+    root_token ∈ String
+    timeout ∈ Number
+}
+type Entry = {
+    kind ∈ String
+    text ∈ String
+    id ∈ String
+    argv ∈ Array of String
+    cwd ∈ String
+    state ∈ String
+    exit_code ∈ Number ∪ Null
+    stdout ∈ String
+    stderr ∈ String
+    at ∈ Number ∪ Null
+}
+type Grant = {
+    id ∈ String
+    owner ∈ String
+    device_id ∈ String
+    root ∈ String
+    run ∈ Array of Array of String
+    ask ∈ Array of Array of String
+    created_at ∈ Number
+    expires_at ∈ Number
+    timeout_seconds ∈ Number
+    missing ∈ Array of String
+}
+type Enrollment = {
+    id ∈ String
+    user_code ∈ String
+    account ∈ String
+    name ∈ String
+    secret ∈ String
+    state ∈ String
+    expires_at ∈ Number
+    detail ∈ String
+}
+type Editor = { binding ∈ String, mode ∈ String, workspace ∈ String, context ∈ String }
+type KeptTurn = { turn_id ∈ String, session ∈ String, editor ∈ Editor ∪ Null, pending ∈ Any, nonce ∈ String ∪ Null }
+| What a file beside the pairing keeps of the login, and of a task in hand.
+type SavedLogin = { version ∈ Number, host ∈ String, owner ∈ String, device_id ∈ String, token ∈ String, … }
+type Inflight = { owner ∈ String, device_id ∈ String, id ∈ String, kind ∈ String, stage ∈ String, … }
+
 protocol_version = 1
 | The longest recording /v1/chat/hear takes, as base64 characters: a minute
 | of 16 kHz mono WAV is about 2.6 million (the listener takes 4 MiB).
@@ -31,7 +109,7 @@ spawned = 0
 
 account_email = ""
 account_token = ""
-account_restore = null
+account_restore ∈ SavedLogin ∪ Null = null
 account_retry_at = 0
 account_refresh_at = 0
 device_id = ""
@@ -40,22 +118,22 @@ connection = "signed_out"
 revoked_latch = false
 generation = 1
 ended_reason = ""
-activity = []
-work = null
-decided = []
-recovery = null
+activity ∈ Array of Entry = []
+work ∈ Work ∪ Null = null
+decided ∈ Array of { approval_id ∈ String, decision ∈ String, session ∈ String } = []
+recovery ∈ Inflight ∪ Null = null
 device_refused = false
-sessions = []
-readings = []
-turns = []
+sessions ∈ Array of Session = []
+readings ∈ Array of { id ∈ String, session ∈ String, generation ∈ Number } = []
+turns ∈ Array of KeptTurn = []
 session_serial = 0
 | Headless (ticket 160): a server enrolled with a code the person confirmed
 | elsewhere. It speaks to the gateway with its device credential alone, and
 | runs only what an owner's grant on this machine covers.
 headless = false
-enrollment = null
-grants = []
-seen_tasks = []
+enrollment ∈ Enrollment ∪ Null = null
+grants ∈ Array of Grant = []
+seen_tasks ∈ Array of String = []
 | When the next pulse is due, in the server's seconds. Zero: every tick,
 | which is what an older server (one that does not pace) still gets.
 pulse_due_at = 0
@@ -67,24 +145,22 @@ Capabilities =>
     | Root steps only where `mike-service install-root` put mike-root and the
     | server's key in place (both root-owned; this service cannot add them).
     send Run { command = "test", args = ["-x", "/usr/local/libexec/mike-root", "-a", "-s", "/etc/mike-root/server.pub"] } to proc get rooted
-    if rooted is not Exception and rooted.success, items += ["terminal_root_v1"]
+    if rooted ∉ Exception and rooted.success, items += ["terminal_root_v1"]
     return DeviceCapabilities { items = items }
 
 | Only the fixed public service or an explicit loopback test host. No task
 | field ever becomes part of a URL.
-AllowedHost { url } =>
+AllowedHost { url ∈ String } =>
     if url = "https://apps.codeloves.me"
         return Allowed { ok = true }
-    if url ∉ String
-        return Allowed { ok = false }
     prefix = url[0, 17)
     if prefix ≠ "http://127.0.0.1:" and prefix ≠ "http://localhost:"
         return Allowed { ok = false }
     send Digits { text = url[17, length) } to this get port
     return Allowed { ok = port.ok }
 
-Digits { text } =>
-    send Length { value = text } to core get size
+Digits { text ∈ String } =>
+    send Length { value = text } to strs get size
     if size.value < 1 or size.value > 5
         return DigitsResult { ok = false }
     allowed = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
@@ -101,9 +177,9 @@ Digits { text } =>
         i += 1
     return DigitsResult { ok = true }
 
-OptionalSetting { name } =>
+OptionalSetting { name ∈ String } =>
     send Get { name = name, default = "" } to system_env get got
-    if got is Exception or got.value ∉ String
+    if got ∈ Exception or got.value ∉ String
         return Setting { value = "" }
     return Setting { value = got.value }
 
@@ -130,20 +206,20 @@ Configure =>
     send OptionalSetting { name = "MIKE_SERVICE_RUNTIME_DIR" } to this get chosen_runtime
     if chosen_runtime.value ≠ "", runtime_dir = chosen_runtime.value
     send PrivateDirectory { path = state_dir } to this get state_private
-    if state_private is not PrivateReady
+    if state_private ∉ PrivateReady
         return NotConfigured { reason = "the state directory " + state_private.reason + ": " + state_dir }
     send PrivateDirectory { path = runtime_dir } to this get runtime_private
-    if runtime_private is not PrivateReady
+    if runtime_private ∉ PrivateReady
         return NotConfigured { reason = "the runtime directory " + runtime_private.reason + ": " + runtime_dir }
     send Run { command = "pwd" } to proc get here
-    if here is Exception or not here.success
+    if here ∈ Exception or not here.success
         return NotConfigured { reason = "the working directory is unknown" }
     send Trim { value = here.stdout } to strs get folder
     adapters_dir = folder.value + "/adapters"
     | The shell's parent is this Code process: its pid ties the instance lock
     | to this process's lifetime.
     send Run { command = "sh", args = ["-c", "echo \$PPID"] } to proc get parent
-    if parent is Exception or not parent.success
+    if parent ∈ Exception or not parent.success
         return NotConfigured { reason = "could not identify this process" }
     send Trim { value = parent.stdout } to strs get pid
     own_pid = pid.value
@@ -155,25 +231,25 @@ Configure =>
 | user's directory or a group/world-accessible one is refused unchanged. A
 | missing one is created 0700 (parents with the umask) and checked again,
 | which also catches a symlink planted between the two looks.
-PrivateDirectory { path } =>
-    if path ∉ String or path = "" or path[0, 1) ≠ "/"
+PrivateDirectory { path ∈ String } =>
+    if path = "" or path[0, 1) ≠ "/"
         return NotPrivate { reason = "not an absolute path" }
     send Run { command = "id", args = ["-u"] } to proc get uid
-    if uid is Exception or not uid.success
+    if uid ∈ Exception or not uid.success
         return NotPrivate { reason = "unknown user" }
     send Trim { value = uid.stdout } to strs get me
     user_id = me.value
     expected = "directory:" + me.value + ":700\n"
     send Run { command = "stat", args = ["-c", "%F:%u:%a", "--", path] } to proc get before
-    if before is not Exception and before.success
+    if before ∉ Exception and before.success
         if before.stdout ≠ expected
             return NotPrivate { reason = "exists but is not a private directory of this user" }
         return PrivateReady
     send Run { command = "mkdir", args = ["-p", "-m", "700", "--", path] } to proc get made
-    if made is Exception or not made.success
+    if made ∈ Exception or not made.success
         return NotPrivate { reason = "could not be created" }
     send Run { command = "stat", args = ["-c", "%F:%u:%a", "--", path] } to proc get after
-    if after is Exception or not after.success or after.stdout ≠ expected
+    if after ∈ Exception or not after.success or after.stdout ≠ expected
         return NotPrivate { reason = "is not a private directory of this user" }
     return PrivateReady
 
@@ -186,13 +262,13 @@ AcquireInstance =>
     loop
         attempt += 1
         send Spawn { id = "instance-lock-" + attempt, command = "flock", args = ["-n", "-E", "75", lock, "tail", "--pid=" + own_pid, "-f", "/dev/null"] } to proc get holder
-        if holder is Exception
+        if holder ∈ Exception
             return InstanceRefused { reason = "flock and tail are needed to lock the service instance" }
         send Run { command = "sleep", args = ["0.3"] } to proc
         send Status { id = holder.id } to proc get held
-        if held is StatusResult and held.alive
+        if held ∈ StatusResult and held.alive
             return InstanceOwned
-        if held is not StatusResult or held.code ≠ 75
+        if held ∉ StatusResult or held.code ≠ 75
             return InstanceRefused { reason = "could not lock " + lock }
         if attempt ≥ 6
             break
@@ -206,18 +282,20 @@ AcquireInstance =>
 | has already exited. A fatal notice waits for that second, because the
 | program (and the unit with it) ends right after. Never pass a token, a
 | credential or command output here.
-Notice { text, fatal } =>
+Notice { text ∈ String, fatal ∈ Boolean ∪ Null } =>
+    | Looked at so that it is reaped; one that is gone already is no matter.
     if notices > 0
-        send Status { id = "notice-" + notices } to proc
+        send Status { id = "notice-" + notices } to proc get before
+        if before ∈ Exception, notices = 0
     notices += 1
     send Spawn { id = "notice-" + notices, command = "sh", args = ["-c", "printf 'mike-service: %s\\n' \"\$0\"; exec sleep 1", text] } to proc get shown
-    if shown is not Exception and fatal = true
+    if shown ∉ Exception and fatal = true
         send Wait { id = shown.id } to proc
     return Noticed
 
 RandomToken =>
     send Run { command = "cat", args = ["/proc/sys/kernel/random/uuid", "/proc/sys/kernel/random/uuid"] } to proc get read
-    if read is Exception or not read.success
+    if read ∈ Exception or not read.success
         return NoToken
     send Split { value = read.stdout, separator = "-" } to strs get groups
     joined = ""
@@ -227,65 +305,65 @@ RandomToken =>
     value = ""
     loop part over lines.value
         value += part
-    send Length { value = value } to core get size
+    send Length { value = value } to strs get size
     if size.value ≠ 64
         return NoToken
     return Token { value = value }
 
 | Written as 0600 beside the target and renamed over it, so a reader never
 | sees half a key. No shell interprets the path or the content.
-WritePrivate { path, text } =>
+WritePrivate { path ∈ String, text ∈ String } =>
     send Run { command = "install", args = ["-m", "600", "/dev/stdin", path + ".new"], stdin = text } to proc get wrote
-    if wrote is Exception or not wrote.success
+    if wrote ∈ Exception or not wrote.success
         return NotWritten
     send Run { command = "mv", args = ["-f", "-T", "--", path + ".new", path] } to proc get moved
-    if moved is Exception or not moved.success
+    if moved ∈ Exception or not moved.success
         return NotWritten
     return Written
 
-ReadPrivate { path } =>
+ReadPrivate { path ∈ String } =>
     send Run { command = "cat", args = ["--", path] } to proc get read
-    if read is Exception or not read.success
+    if read ∈ Exception or not read.success
         return NothingRead
     return ReadText { text = read.stdout }
 
 StartService =>
     send Configure to this get configured
-    if configured is not Configured
+    if configured ∉ Configured
         send Notice { fatal = true, text = "not started: " + configured.reason } to this
         return configured
     send AcquireInstance to this get owned
-    if owned is not InstanceOwned
+    if owned ∉ InstanceOwned
         send Notice { fatal = true, text = "not started: " + owned.reason } to this
         return owned
     send RandomToken to this get key
-    if key is not Token
+    if key ∉ Token
         send Notice { fatal = true, text = "not started: no random source for the client key" } to this
         return NotConfigured { reason = "no random source" }
     client_key = key.value
     send Config { host = "127.0.0.1", port = 0, max_body_bytes = 8388608, response_timeout_seconds = 40 } to local get set
-    if set is Exception or not set.ok
+    if set ∈ Exception or not set.ok
         send Notice { fatal = true, text = "not started: the local listener could not be configured" } to this
         return NotConfigured { reason = "listener" }
     send WritePrivate { path = runtime_dir + "/client.key", text = client_key } to this get wrote_key
-    if wrote_key is not Written
+    if wrote_key ∉ Written
         send Notice { fatal = true, text = "not started: could not write the client key" } to this
         return NotConfigured { reason = "client key" }
     send Listen {} to local get listening
-    if listening is Exception or not listening.ok
+    if listening ∈ Exception or not listening.ok
         send Notice { fatal = true, text = "not started: could not listen on loopback" } to this
         return NotConfigured { reason = "listen" }
     listen_port = listening.port
     endpoint = { protocol = protocol_version, port = listen_port, pid = own_pid, service = service_version }
     send Stringify { value = endpoint } to json get endpoint_text
     send WritePrivate { path = runtime_dir + "/endpoint", text = endpoint_text.value } to this get wrote_endpoint
-    if wrote_endpoint is not Written
+    if wrote_endpoint ∉ Written
         send Stop {} to local
         send Notice { fatal = true, text = "not started: could not publish the endpoint" } to this
         return NotConfigured { reason = "endpoint" }
     send LoadRecovery to this
     send ReadPrivate { path = state_dir + "/revoked" } to this get was_revoked
-    if was_revoked is ReadText
+    if was_revoked ∈ ReadText
         revoked_latch = true
         connection = "revoked"
         send ForgetAccountSession to this
@@ -298,24 +376,24 @@ StartService =>
 
 | ---- Mike Interface: the existing authenticated outward gateway ----
 
-ApiCall { app, particle } =>
+ApiCall { app ∈ String, particle ∈ Object } =>
     send ApiCallWaiting { app = app, particle = particle, seconds = 12 } to this get answer
     return answer
 
 | The same, waiting up to `seconds` for the answer (a recording to hear
 | takes longer than a question to start).
-ApiCallWaiting { app, particle, seconds } =>
+ApiCallWaiting { app ∈ String, particle ∈ Object, seconds ∈ Number } =>
     if app ≠ "auth" and app ≠ "mike" and app ≠ "mike-interface"
         return ApiUnavailable
     send Post { url = host_url + "/api/" + app, body = "$particle", content_type = "application/json", timeout_seconds = seconds } to http get response
-    if response is Exception or not response.ok or response.status ≠ 200
+    if response ∈ Exception or response.ok ≠ true or response.status ≠ 200
         return ApiUnavailable
     send Parse { text = response.body } to json get parsed
-    if parsed is Exception or parsed.value ∉ Object or parsed.value._class ∉ String
+    if parsed ∈ Exception or parsed.value ∉ Object or parsed.value._class ∉ String
         return ApiUnavailable
     return parsed.value
 
-Gateway { particle } =>
+Gateway { particle ∈ Object } =>
     if headless and credential ≠ ""
         send ApiCall { app = "mike-interface", particle = Open { particle = particle } } to this get device_answer
         return device_answer
@@ -324,24 +402,24 @@ Gateway { particle } =>
     send ApiCall { app = "mike-interface", particle = Impulse { token = account_token, particle = particle } } to this get answer
     return answer
 
-AccountFor { token } =>
+AccountFor { token ∈ String } =>
     send ApiCall { app = "auth", particle = Impulse { token = token, particle = Me } } to this get account
-    if account is not Account or account.active ≠ true or account.verified ≠ true or account.email ∉ String
+    if account ∉ Account or account.active ≠ true or account.verified ≠ true or account.email ∉ String
         return NoAccount
     return account
 
 | ---- One persisted account for every local UI, independent of windows ----
 
-AccountStore { action, value } =>
+AccountStore { action ∈ String, value ∈ Any } =>
     input = ""
     if action = "write"
         send Stringify { value = value } to json get encoded
         input = encoded.value
     send Run { command = "/usr/bin/python3", args = [adapters_dir + "/account_session.py", action, state_dir], stdin = input } to proc get stored
-    if stored is Exception or not stored.success, return SessionStoreFailed
+    if stored ∈ Exception or not stored.success, return SessionStoreFailed
     if action ≠ "read", return SessionStored
     send Parse { text = stored.stdout } to json get parsed
-    if parsed is Exception or parsed.value ∉ Object, return SessionStoreFailed
+    if parsed ∈ Exception or parsed.value ∉ Object, return SessionStoreFailed
     return SessionRecord { value = parsed.value }
 
 SaveAccountSession =>
@@ -358,12 +436,13 @@ ForgetAccountSession =>
 
 LoadAccountSession =>
     send AccountStore { action = "read", value = null } to this get loaded
-    if loaded is not SessionRecord, return NoSavedSession
+    if loaded ∉ SessionRecord, return NoSavedSession
     saved = loaded.value
-    if saved.version ≠ 1 or saved.host ≠ host_url or saved.owner ∉ String or saved.token ∉ String or saved.token = ""
+    if saved ∉ SavedLogin, return NoSavedSession
+    if saved.version ≠ 1 or saved.host ≠ host_url or saved.token = ""
         return NoSavedSession
     send LoadIdentity { owner = saved.owner } to this get identity
-    if identity is not SavedIdentity or identity.device_id ≠ saved.device_id
+    if identity ∉ SavedIdentity or identity.device_id ≠ saved.device_id
         return NoSavedSession
     if headless and account_email ≠ saved.owner, return NoSavedSession
     account_restore = saved
@@ -371,18 +450,18 @@ LoadAccountSession =>
     connection = "restoring"
     return SessionQueued
 
-MaintainAccount { now } =>
+MaintainAccount { now ∈ Number } =>
     if account_restore ≠ null
         if now < account_retry_at, return SessionWaiting
         account_retry_at = now + 30
         saved = account_restore
         send ApiCall { app = "auth", particle = Impulse { token = saved.token, particle = Me } } to this get checked
-        if checked is ApiUnavailable or checked is Unavailable, return SessionWaiting
-        if checked is not Account or checked.email ≠ saved.owner or checked.active ≠ true or checked.verified ≠ true
+        if checked ∈ ApiUnavailable or checked ∈ Unavailable, return SessionWaiting
+        if checked ∉ Account or checked.email ≠ saved.owner or checked.active ≠ true or checked.verified ≠ true
             send ExpireAccount to this
             return SessionRefused
         send LoadIdentity { owner = saved.owner } to this get identity
-        if identity is not SavedIdentity or identity.device_id ≠ saved.device_id
+        if identity ∉ SavedIdentity or identity.device_id ≠ saved.device_id
             send ExpireAccount to this
             return SessionRefused
         account_email = saved.owner
@@ -397,13 +476,13 @@ MaintainAccount { now } =>
     if account_token = "" or now < account_refresh_at, return SessionMaintained
     account_refresh_at = now + 60
     send ApiCall { app = "auth", particle = Impulse { token = account_token, particle = RefreshToken } } to this get refreshed
-    if refreshed is ApiUnavailable or refreshed is Unavailable, return SessionWaiting
-    if refreshed is not SignedIn or refreshed.email ≠ account_email or refreshed.verified ≠ true or refreshed.token ∉ String or refreshed.token = ""
+    if refreshed ∈ ApiUnavailable or refreshed ∈ Unavailable, return SessionWaiting
+    if refreshed ∉ SignedIn or refreshed.email ≠ account_email or refreshed.verified ≠ true or refreshed.token ∉ String or refreshed.token = ""
         send ExpireAccount to this
         return SessionRefused
     account_token = refreshed.token
     send SaveAccountSession to this get saved
-    if saved is SessionStored, account_refresh_at = now + 3600
+    if saved ∈ SessionStored, account_refresh_at = now + 3600
     return SessionMaintained
 
 ExpireAccount =>
@@ -415,7 +494,7 @@ ExpireAccount =>
 
 | Desktop's embedded authenticated web page needs an explicit handoff; normal
 | state/attach and CLI responses still never contain the account token.
-DesktopAccountSession { session, request } =>
+DesktopAccountSession { session ∈ Session, request ∈ Object } =>
     if session.client ≠ "desktop" or not session.approvals or request.host ≠ host_url
         send Fail { status = 403, error = "desktop_required", message = "this handoff belongs to the local Desktop and its configured host" } to this get denied
         return denied
@@ -426,22 +505,22 @@ DesktopAccountSession { session, request } =>
 
 | ---- The pairing, kept private to this service ----
 
-LoadIdentity { owner } =>
+LoadIdentity { owner ∈ String } =>
     send ReadPrivate { path = state_dir + "/owner" } to this get saved_owner
-    if saved_owner is not ReadText or saved_owner.text ≠ owner
+    if saved_owner ∉ ReadText or saved_owner.text ≠ owner
         return NoIdentity
     send ReadPrivate { path = state_dir + "/device_id" } to this get saved_id
     send ReadPrivate { path = state_dir + "/credential" } to this get saved_secret
-    if saved_id is not ReadText or saved_secret is not ReadText or saved_id.text = "" or saved_secret.text = ""
+    if saved_id ∉ ReadText or saved_secret ∉ ReadText or saved_id.text = "" or saved_secret.text = ""
         return NoIdentity
     return SavedIdentity { device_id = saved_id.text, credential = saved_secret.text }
 
-SaveIdentity { owner, id, secret } =>
+SaveIdentity { owner ∈ String, id ∈ String, secret ∈ String } =>
     send Run { command = "rm", args = ["-f", "--", state_dir + "/mode"] } to proc
     send WritePrivate { path = state_dir + "/owner", text = owner } to this get one
     send WritePrivate { path = state_dir + "/device_id", text = id } to this get two
     send WritePrivate { path = state_dir + "/credential", text = secret } to this get three
-    if one is not Written or two is not Written or three is not Written
+    if one ∉ Written or two ∉ Written or three ∉ Written
         return NotWritten
     return Written
 
@@ -462,17 +541,17 @@ ForgetIdentity =>
 | file (inspected without following or changing anything). It is copied,
 | never moved: the old files stay for rollback. The decision is recorded
 | once; a revocation retires it, so it can never come back.
-StatLine { path } =>
+StatLine { path ∈ String } =>
     send Run { command = "stat", args = ["-c", "%F:%u:%a", "--", path] } to proc get seen
-    if seen is Exception or not seen.success
+    if seen ∈ Exception or not seen.success
         return StatSeen { line = "" }
     return StatSeen { line = seen.stdout }
 
-LegacyIdentity { owner } =>
+LegacyIdentity { owner ∈ String } =>
     if legacy_dir = "" or legacy_dir[0, 1) ≠ "/" or user_id = ""
         return NoLegacy { reason = "no legacy store" }
     send ReadPrivate { path = state_dir + "/legacy-migrated" } to this get decided_before
-    if decided_before is ReadText
+    if decided_before ∈ ReadText
         return NoLegacy { reason = "already decided" }
     send StatLine { path = state_dir + "/owner" } to this get current
     if current.line ≠ ""
@@ -487,19 +566,19 @@ LegacyIdentity { owner } =>
     send ReadPrivate { path = legacy_dir + "/owner" } to this get saved_owner
     send ReadPrivate { path = legacy_dir + "/device_id" } to this get saved_id
     send ReadPrivate { path = legacy_dir + "/credential" } to this get saved_secret
-    if saved_owner is not ReadText or saved_id is not ReadText or saved_secret is not ReadText
+    if saved_owner ∉ ReadText or saved_id ∉ ReadText or saved_secret ∉ ReadText
         return NoLegacy { reason = "unreadable" }
     if saved_owner.text ≠ owner
         return NoLegacy { reason = "another owner" }
-    send Length { value = saved_id.text } to core get id_size
-    send Length { value = saved_secret.text } to core get secret_size
+    send Length { value = saved_id.text } to strs get id_size
+    send Length { value = saved_secret.text } to strs get secret_size
     send Split { value = saved_id.text + saved_secret.text, separator = "\n" } to strs get lines
-    send Length { value = lines.value } to core get line_count
+    send Length { value = lines.value } to lists get line_count
     if id_size.value < 1 or id_size.value > 200 or secret_size.value < 1 or secret_size.value > 512 or line_count.value ≠ 1
         return NoLegacy { reason = "malformed" }
     return LegacyFound { device_id = saved_id.text, credential = saved_secret.text }
 
-MarkLegacy { outcome, id } =>
+MarkLegacy { outcome ∈ String, id ∈ String } =>
     send Timestamp to core get now
     send Stringify { value = { outcome = outcome, device_id = id, at = now.value } } to json get text
     send WritePrivate { path = state_dir + "/legacy-migrated", text = text.value } to this get wrote
@@ -517,57 +596,58 @@ RememberRevocation =>
 | Reuse this account's saved pairing (or Mike Desktop's, once); pair afresh
 | only when there is none or the gateway refuses it. An unreachable gateway
 | is offline, not a reason to create a second device.
-ConnectAccount { token, email } =>
+ConnectAccount { token ∈ String, email ∈ String } =>
     account_token = token
     account_email = email
     send Capabilities to this get offered
     send LoadIdentity { owner = email } to this get saved
-    if saved is SavedIdentity
+    if saved ∈ SavedIdentity
         send Gateway { particle = Heartbeat { device_id = saved.device_id, credential = saved.credential, capabilities = offered.items } } to this get reused
-        if reused is not Forbidden
+        if reused ∉ Forbidden
             device_id = saved.device_id
             credential = saved.credential
             connection = "offline"
-            if reused is DeviceOnline, connection = "connected"
+            if reused ∈ DeviceOnline, connection = "connected"
             send Notice { text = "connected with this computer's saved pairing" } to this
             return Connected
         send ForgetIdentity to this
-    if saved is not SavedIdentity
+    if saved ∉ SavedIdentity
         send LegacyIdentity { owner = email } to this get legacy
-        if legacy is LegacyFound
+        if legacy ∈ LegacyFound
             send Gateway { particle = Heartbeat { device_id = legacy.device_id, credential = legacy.credential, capabilities = offered.items } } to this get carried
-            if carried is Forbidden
+            if carried ∈ Forbidden
                 send MarkLegacy { outcome = "refused", id = legacy.device_id } to this
                 send Notice { text = "the gateway refused Mike Desktop's old pairing; pairing this computer anew" } to this
-            if carried is not Forbidden
+            if carried ∉ Forbidden
                 send SaveIdentity { owner = email, id = legacy.device_id, secret = legacy.credential } to this get adopted
-                if adopted is Written
+                if adopted ∈ Written
                     send MarkLegacy { outcome = "adopted", id = legacy.device_id } to this
                 device_id = legacy.device_id
                 credential = legacy.credential
                 connection = "offline"
-                if carried is DeviceOnline, connection = "connected"
+                if carried ∈ DeviceOnline, connection = "connected"
                 send Notice { text = "reusing Mike Desktop's pairing for this computer; its old files are kept for rollback" } to this
                 return Connected
+    host_name = ""
     send Run { command = "uname", args = ["-n"] } to proc get machine
+    if machine ∉ Exception and machine.success, host_name = machine.stdout
+    send Trim { value = host_name } to strs get trimmed_name
     name = "Mike on this computer"
-    if machine is not Exception and machine.success
-        send Trim { value = machine.stdout } to strs get host_name
-        if host_name.value ≠ "", name = "Mike on " + host_name.value
+    if trimmed_name.value ≠ "", name = "Mike on " + trimmed_name.value
     send Gateway { particle = PairDevice { name = name, platform = "linux" } } to this get paired
-    if paired is not DevicePaired
+    if paired ∉ DevicePaired
         account_token = ""
         account_email = ""
         connection = "gateway_unavailable"
         return NotConnected
-    device_id = paired.device_id
-    credential = paired.credential
+    device_id = paired.device_id as String
+    credential = paired.credential as String
     send SaveIdentity { owner = email, id = device_id, secret = credential } to this get stored
     send Gateway { particle = SetDefaultDevice { device_id = device_id } } to this
     send Gateway { particle = Heartbeat { device_id = device_id, credential = credential, capabilities = offered.items } } to this get first
     connection = "offline"
-    if first is DeviceOnline, connection = "connected"
-    if stored is not Written
+    if first ∈ DeviceOnline, connection = "connected"
+    if stored ∉ Written
         send Note { text = "Paired, but the pairing could not be saved privately; this computer will pair again after a restart." } to this
     send Notice { text = "paired this computer as a new device" } to this
     return Connected
@@ -589,7 +669,7 @@ ClearAccount =>
 | first; activity and decisions are dropped; every attached session becomes
 | stale and must attach again, so no client shows the previous owner's
 | results.
-EndGeneration { reason, detail, can_report } =>
+EndGeneration { reason ∈ String, detail ∈ String, can_report ∈ Boolean } =>
     send AbandonWork { detail = detail, can_report = can_report } to this
     generation += 1
     readings = []
@@ -599,7 +679,7 @@ EndGeneration { reason, detail, can_report } =>
     send ForgetTurns to this
     return GenerationEnded
 
-LoseDevice { detail } =>
+LoseDevice { detail ∈ String } =>
     send EndGeneration { reason = "device_revoked", detail = detail, can_report = false } to this
     send ForgetIdentity to this
     account_email = ""
@@ -627,6 +707,11 @@ ServiceTick =>
         send LoseDevice { detail = "this computer's access was revoked" } to this
     send Delay { ms = 2000, then = "ServiceTick" } to clock
     return Ticked
+    | The next one comes whatever became of this one.
+    Exception { message ∈ String, … } =>
+        send Delay { ms = 2000, then = "ServiceTick" } to clock
+        send Notice { fatal = false, text = "a tick ended early: " + message } to this
+        return Ticked
 
 | One call: "here", and — with no work in hand — "anything for me?". A
 | server that reads `claim` says so with `claimed`, hands the task back in
@@ -638,18 +723,19 @@ Pulse =>
     claiming = false
     if work = null, claiming = true
     send Gateway { particle = Heartbeat { device_id = device_id, credential = credential, capabilities = offered.items, grants = advertised.items, claim = claiming } } to this get pulse
-    if pulse is Forbidden
+    if pulse ∈ Forbidden
         send LoseDevice { detail = "this computer's access was revoked" } to this
         return Revoked
-    if pulse is Denied
+    if pulse ∈ Denied
         send ExpireAccount to this
         return Offline
-    if pulse is not DeviceOnline
+    if pulse ∉ DeviceOnline
         connection = "offline"
         return Offline
     connection = "connected"
-    if pulse.revoked_grants ∈ Array and pulse.revoked_grants ≠ []
-        send DropGrants { ids = pulse.revoked_grants, why = "revoked by the owner in Mike" } to this
+    revoked = pulse.revoked_grants
+    if revoked ∈ Array of String and revoked ≠ []
+        send DropGrants { ids = revoked, why = "revoked by the owner in Mike" } to this
     if recovery ≠ null
         send ReportRecovery to this
     if work ≠ null
@@ -659,28 +745,28 @@ Pulse =>
         if pulse.pulse_ms ∈ Number and pulse.pulse_ms ≥ 1000 and pulse.pulse_ms ≤ 30000, pace = pulse.pulse_ms
         send Timestamp to core get pulsed
         pulse_due_at = pulsed.value + pace / 1000
-        if pulse.task is InterfaceTask or pulse.task is TerminalStep
+        if pulse.task ∈ InterfaceTask or pulse.task ∈ TerminalStep
             send ReceiveWork { task = pulse.task } to this
         return Online
     send Gateway { particle = ClaimTask { device_id = device_id, credential = credential } } to this get task
-    if task is Forbidden
+    if task ∈ Forbidden
         send LoseDevice { detail = "this computer's access was revoked" } to this
         return Revoked
-    if task is InterfaceTask or task is TerminalStep
+    if task ∈ InterfaceTask or task ∈ TerminalStep
         send ReceiveWork { task = task } to this
     return Online
 
 | ---- Activity: what this generation's clients see, bounded ----
 
-Remember { entry } =>
+Remember { entry ∈ Entry } =>
     send Timestamp to core get now
     activity += [entry + { at = now.value }]
-    send Length { value = activity } to core get count
+    send Length { value = activity } to lists get count
     if count.value > 30
         activity = activity[count.value - 30, length)
     return Remembered
 
-Note { text } =>
+Note { text ∈ String } =>
     send Remember { entry = { kind = "note", text = text, id = "", argv = [], cwd = "", state = "", exit_code = null, stdout = "", stderr = "" } } to this
     return Noted
 
@@ -688,28 +774,32 @@ Note { text } =>
 |
 | One task at a time, exactly as the gateway delivered it. `work` keeps one
 | shape for both kinds so every client reads the same fields.
-ReceiveWork { task } =>
+ReceiveWork { task ∈ { id ∈ String, … } } =>
     send Timestamp to core get now
     send RandomToken to this get approval
     kind = "file"
-    argv = []
+    argv ∈ Array of String = []
     cwd = ""
     goal = ""
-    if task is TerminalStep
+    | What is not a command, or not a directory, stays empty and is refused
+    | below.
+    if task ∈ TerminalStep
         kind = "terminal"
-        argv = task.argv
-        cwd = task.cwd
-    if task is InterfaceTask, goal = task.goal
+        if task.argv ∈ Array of String, argv = task.argv
+        if task.cwd ∈ String, cwd = task.cwd
+    if task ∈ InterfaceTask and task.goal ∈ String, goal = task.goal
     grant_id = ""
-    if task is TerminalStep and task.grant_id ∈ String, grant_id = task.grant_id
+    if task ∈ TerminalStep and task.grant_id ∈ String, grant_id = task.grant_id
     root_token = ""
-    if task is TerminalStep and task.root_token ∈ String, root_token = task.root_token
+    if task ∈ TerminalStep and task.root_token ∈ String, root_token = task.root_token
     send SeenBefore { id = task.id } to this get repeated
+    approval_id = ""
+    if approval ∈ Token, approval_id = approval.value
     work = {
         id = task.id
         kind = kind
         stage = "awaiting_approval"
-        approval_id = approval.value
+        approval_id = approval_id
         approver = ""
         argv = argv
         cwd = cwd
@@ -733,7 +823,7 @@ ReceiveWork { task } =>
     }
     send MarkInflight { stage = "claimed" } to this
     send Remember { entry = { kind = "requested", text = goal, id = task.id, argv = argv, cwd = cwd, state = "", exit_code = null, stdout = "", stderr = "" } } to this
-    if approval is not Token
+    if approval ∉ Token
         send FinishWork { state = "failed", exit_code = null, stdout = "", stderr = "the local service had no random source for the approval", outcome = "failed", detail = "the local service could not prepare the approval" } to this
         return WorkReceived
     | Delivered again (a gateway retry, a restored inbox): what this service
@@ -745,8 +835,7 @@ ReceiveWork { task } =>
         send FinishWork { state = "rejected", exit_code = null, stdout = "", stderr = "this task belongs to another device; it did not run", outcome = "failed", detail = "wrong device" } to this
         return WorkReceived
     if kind = "terminal"
-        valid = argv ∈ Array and argv ≠ [] and cwd ∈ String and cwd ≠ ""
-        if not valid
+        if argv = [] or cwd = ""
             send FinishWork { state = "rejected", exit_code = null, stdout = "", stderr = "the step had no valid command", outcome = "failed", detail = "" } to this
             return WorkReceived
         if task.approval_mode ≠ null
@@ -772,7 +861,7 @@ ReceiveWork { task } =>
             return WorkReceived
         if grant_id ≠ ""
             send GrantCheck { grant_id = grant_id, argv = argv, cwd = cwd, confirmed = task.confirmed = true } to this get allowed
-            if allowed is not GrantAllows
+            if allowed ∉ GrantAllows
                 send FinishWork { state = "rejected", exit_code = null, stdout = "", stderr = "outside this computer's grant: " + allowed.reason + "; it did not run", outcome = "failed", detail = "" } to this
                 return WorkReceived
             work = work + { cwd = allowed.cwd, timeout = allowed.timeout, approver = "grant:" + grant_id }
@@ -790,7 +879,7 @@ ReceiveWork { task } =>
 
 | The task waits for an approval-capable client. A claim by a session that
 | has gone is released; past the deadline the task is reported as not run.
-AdvanceWork { now } =>
+AdvanceWork { now ∈ Number } =>
     if work = null
         return NoWork
     if work.stage = "running" or work.stage = "opening"
@@ -801,7 +890,7 @@ AdvanceWork { now } =>
         return Advanced
     if work.approver ≠ "" and work.grant_id = ""
         send SessionById { id = work.approver } to this get approver
-        if approver is not SessionFound
+        if approver ∉ SessionFound
             work = work + { approver = "" }
     if now ≥ work.deadline
         send FinishWork { state = "cancelled", exit_code = null, stdout = "", stderr = "no local approval was given before the step expired; it did not run", outcome = "declined", detail = "no local approval was given before the task expired; nothing was opened" } to this
@@ -809,7 +898,7 @@ AdvanceWork { now } =>
 
 | Records the final observation and tries to deliver it. Terminal fields are
 | used for a terminal step, outcome/detail for a file task.
-FinishWork { state, exit_code, stdout, stderr, outcome, detail } =>
+FinishWork { state ∈ String, exit_code ∈ Number ∪ Null, stdout ∈ String, stderr ∈ String, outcome ∈ String, detail ∈ String } =>
     if work = null
         return NoWork
     | Command output arrives already bounded by the worker (4096 UTF-8 bytes
@@ -838,17 +927,17 @@ DeliverReport =>
     if work.kind = "file"
         send Gateway { particle = CompleteTask { device_id = device_id, credential = credential, id = work.id, outcome = result.outcome, detail = result.detail } } to this get answered
         completed = answered
-    if completed is TaskCompleted
+    if completed ∈ TaskCompleted
         send ClearInflight to this
         work = null
         return Delivered
-    if completed is Forbidden
+    if completed ∈ Forbidden
         | Handled by the next tick: revocation ends the generation, and that
         | must not happen from inside a delivery.
         device_refused = true
         return NotDelivered
-    if completed is Rejected
-        send Note { text = "Mike Interface refused this result: " + completed.reason } to this
+    if completed ∈ Rejected
+        send Note { text = "Mike Interface refused this result: $completed.reason" } to this
         send ClearInflight to this
         work = null
         return NotDelivered
@@ -862,7 +951,7 @@ DeliverReport =>
 | Ends the current task when its generation ends. A running process is
 | stopped first. With a usable device the outcome is reported once; after
 | revocation the gateway already reports the task as revoked.
-AbandonWork { detail, can_report } =>
+AbandonWork { detail ∈ String, can_report ∈ Boolean } =>
     if work = null
         return NoWork
     if work.stage = "running" or work.stage = "opening"
@@ -885,7 +974,7 @@ AbandonWork { detail, can_report } =>
 | A marker is kept while a task is claimed. If the service stops with one,
 | the next start reports what is known — "did not run" before approval,
 | "unknown" once the effect had begun — and never repeats the effect.
-MarkInflight { stage } =>
+MarkInflight { stage ∈ String } =>
     if work = null
         return NoWork
     send Stringify { value = { owner = account_email, device_id = device_id, id = work.id, kind = work.kind, stage = stage } } to json get text
@@ -898,10 +987,10 @@ ClearInflight =>
 
 LoadRecovery =>
     send ReadPrivate { path = state_dir + "/inflight" } to this get saved
-    if saved is not ReadText
+    if saved ∉ ReadText
         return NoRecovery
     send Parse { text = saved.text } to json get parsed
-    if parsed is Exception or parsed.value ∉ Object or parsed.value.id ∉ String
+    if parsed ∈ Exception or parsed.value ∉ Inflight
         send ClearInflight to this
         return NoRecovery
     recovery = parsed.value
@@ -933,7 +1022,7 @@ ReportRecovery =>
             detail = "the Mike service stopped while opening the file; whether it opened is unknown"
         send Gateway { particle = CompleteTask { device_id = device_id, credential = credential, id = recovery.id, outcome = outcome, detail = detail } } to this get sent
         answered = sent
-    if answered is ApiUnavailable
+    if answered ∈ ApiUnavailable
         return RecoveryPending
     send Note { text = "After a restart, Mike was told how far the interrupted step got." } to this
     recovery = null
@@ -961,12 +1050,12 @@ StartTerminal =>
     if work.root_token ∈ String and work.root_token ≠ "", step = step + { root_token = work.root_token }
     send Stringify { value = step } to json get request
     send WritePrivate { path = request_path, text = request.value } to this get wrote
-    if wrote is not Written
+    if wrote ∉ Written
         send FinishWork { state = "failed", exit_code = null, stdout = "", stderr = "the local service could not prepare the command", outcome = "", detail = "" } to this
         return NotStarted
     send MarkInflight { stage = "running" } to this
     send Spawn { id = name, command = "/bin/sh", args = ["-c", "umask 077; exec /usr/bin/python3 \"\$0\" < \"\$1\" > \"\$2\"", adapters_dir + "/terminal_worker.py", request_path, result_path], cwd = adapters_dir } to proc get child
-    if child is Exception
+    if child ∈ Exception
         send Run { command = "rm", args = ["-f", "--", request_path] } to proc
         send FinishWork { state = "failed", exit_code = null, stdout = "", stderr = "the terminal worker could not start", outcome = "", detail = "" } to this
         return NotStarted
@@ -978,22 +1067,22 @@ StartTerminal =>
 
 | A quicker check than the heartbeat while something runs, so a result is
 | reported promptly. It re-arms only for the same task.
-WorkerTick { id } =>
+WorkerTick { id ∈ String } =>
     if work = null or work.id ≠ id
         return Ignored
     if work.stage ≠ "running" and work.stage ≠ "opening"
         return Ignored
     send Timestamp to core get now
     send CheckWorker { now = now.value } to this get checked
-    if checked is StillRunning
+    if checked ∈ StillRunning
         send Delay { ms = 250, then = WorkerTick { id = id } } to clock
     return checked
 
-CheckWorker { now } =>
+CheckWorker { now ∈ Number } =>
     if work = null or work.process_id = ""
         return NoWork
     send Status { id = work.process_id } to proc get status
-    alive = status is StatusResult and status.alive
+    alive = status ∈ StatusResult and status.alive
     if alive
         limit = work.timeout + 15
         if work.kind = "file", limit = 150
@@ -1001,7 +1090,7 @@ CheckWorker { now } =>
             return StillRunning
         send StopWorker { force = true } to this
     if work.kind = "file"
-        opened = status is StatusResult and not alive and status.code = 0
+        opened = status ∈ StatusResult and not alive and status.code = 0
         if opened
             send FinishWork { state = "", exit_code = null, stdout = "", stderr = "", outcome = "opened", detail = work.file } to this
             return WorkerDone
@@ -1017,11 +1106,11 @@ CheckWorker { now } =>
 | SIGTERM lets the worker kill its whole command group; `Kill` would be
 | SIGKILL and orphan it. A pid is signalled only while its child has not been
 | reaped (the last Status said alive), so it cannot name another process.
-StopWorker { force } =>
+StopWorker { force ∈ Boolean } =>
     if work = null or work.process_id = "" or work.pid = 0
         return NotRunning
     send Status { id = work.process_id } to proc get status
-    if status is not StatusResult or not status.alive
+    if status ∉ StatusResult or not status.alive
         return Stopped
     send Run { command = "kill", args = ["-TERM", "" + work.pid] } to proc
     if not force
@@ -1029,10 +1118,11 @@ StopWorker { force } =>
     waited = 0
     loop
         send Status { id = work.process_id } to proc get later
-        if later is not StatusResult or not later.alive
+        if later ∉ StatusResult or not later.alive
             break
         if waited ≥ 30
-            send Kill { id = work.process_id } to proc
+            send Kill { id = work.process_id } to proc get killed
+            if killed ∈ Exception, return Stopped
             break
         send Run { command = "sleep", args = ["0.1"] } to proc
         waited += 1
@@ -1042,14 +1132,14 @@ StopWorker { force } =>
 | never an invented success.
 CollectTerminal =>
     state = "failed"
-    exit_code = null
+    exit_code ∈ Number ∪ Null = null
     stdout = ""
     stderr = "the terminal worker returned no result"
     if work ≠ null and work.result_path ≠ ""
         send Run { command = "cat", args = ["--", work.result_path] } to proc get read
-        if read is not Exception and read.success
+        if read ∉ Exception and read.success
             send Parse { text = read.stdout } to json get parsed
-            if parsed is not Exception and parsed.value ∈ Object and parsed.value.state ∈ String
+            if parsed ∉ Exception and parsed.value ∈ { state ∈ String, … }
                 found = parsed.value
                 state = found.state
                 stderr = ""
@@ -1078,22 +1168,21 @@ CollectTerminal =>
 | session belongs to one generation (one owner's sign-in): after sign-out,
 | an account change or revocation it is told so and must attach again.
 
-Request { method, path, body, headers, … } =>
+Request { method ∈ String, path ∈ String, body ∈ String, headers ∈ Object, … } =>
     send Route { method = method, path = path, body = body, headers = headers } to this get answer
-    status = 500
-    value = { error = "internal", message = "the service could not answer this request" }
-    if answer is Answer
-        status = answer.status
-        value = answer.value
-    send Stringify { value = value } to json get encoded
-    text = "{\"error\":\"internal\"}"
-    if encoded is not Exception, text = encoded.value
+    if answer ∈ Exception
+        send Notice { fatal = false, text = "a request could not be answered: " + answer.message } to this
+        return Response { status = 500, body = "{\"error\":\"internal\",\"message\":\"the service could not answer this request\"}", content_type = "application/json" }
+    status = answer.status
+    send Stringify { value = answer.value } to json get encoded
+    if encoded ∈ Exception, return Response { status = status, body = "{\"error\":\"internal\"}", content_type = "application/json" }
+    text = encoded.value
     return Response { status = status, body = text, content_type = "application/json" }
 
-Fail { status, error, message } =>
+Fail { status ∈ Number, error ∈ String, message ∈ String } =>
     return Answer { status = status, value = { error = error, message = message } }
 
-Route { method, path, body, headers } =>
+Route { method ∈ String, path ∈ String, body ∈ String, headers ∈ Object } =>
     | A page in any browser sends Origin or Sec-Fetch-* on the requests that
     | could reach here; no first-party client does. DNS rebinding changes Host.
     if headers.origin ≠ null or headers.referer ≠ null or headers["sec-fetch-site"] ≠ null or headers["sec-fetch-mode"] ≠ null
@@ -1114,7 +1203,7 @@ Route { method, path, body, headers } =>
     request = {}
     if method = "POST"
         send Parse { text = body } to json get parsed
-        if parsed is Exception or parsed.value ∉ Object
+        if parsed ∈ Exception or parsed.value ∉ Object
             send Fail { status = 400, error = "bad_request", message = "the body must be a JSON object" } to this get malformed
             return malformed
         request = parsed.value
@@ -1128,7 +1217,7 @@ Route { method, path, body, headers } =>
         send Attach { request = request } to this get attached
         return attached
     send SessionByToken { bearer = bearer } to this get found
-    if found is not SessionFound
+    if found ∉ SessionFound
         send Fail { status = 401, error = "unauthorized", message = "unknown session; attach again" } to this get unknown
         return unknown
     session = found.session
@@ -1159,7 +1248,7 @@ Route { method, path, body, headers } =>
         return handoff
     if path = "/v1/signout"
         send SignOut { detail = "signed out on this computer" } to this get ended
-        if ended is not SignedOut
+        if ended ∉ SignedOut
             send Fail { status = 503, error = "session_not_removed", message = "the saved login could not be removed; sign-out did not complete" } to this get blocked
             return blocked
         return Answer { status = 200, value = { signed_out = true } }
@@ -1225,19 +1314,19 @@ Route { method, path, body, headers } =>
 
 | ---- Sessions ----
 
-SessionByToken { bearer } =>
+SessionByToken { bearer ∈ String } =>
     loop one over sessions
         if "Bearer " + one.token = bearer
             return SessionFound { session = one }
     return NoSession
 
-SessionById { id } =>
+SessionById { id ∈ String } =>
     loop one over sessions
         if one.id = id
             return SessionFound { session = one }
     return NoSession
 
-TouchSession { id } =>
+TouchSession { id ∈ String } =>
     send Timestamp to core get now
     kept = []
     loop one over sessions
@@ -1251,7 +1340,7 @@ TouchSession { id } =>
 | Detaching ends one client's session only. A claim it held is released so
 | another approval-capable client can answer; the task neither runs nor is
 | declined because a window closed. A running command keeps its bounds.
-DropSession { id } =>
+DropSession { id ∈ String } =>
     send EndEditorSession { id = id } to this
     kept = []
     loop one over sessions
@@ -1262,7 +1351,7 @@ DropSession { id } =>
     return Dropped
 
 | A client that stops polling is detached after 45 seconds.
-ExpireSessions { now } =>
+ExpireSessions { now ∈ Number } =>
     kept = []
     loop one over sessions
         if now - one.seen > 45, send EndEditorSession { id = one.id } to this
@@ -1270,14 +1359,14 @@ ExpireSessions { now } =>
     sessions = kept
     if work ≠ null and work.approver ≠ "" and work.grant_id = ""
         send SessionById { id = work.approver } to this get holder
-        if holder is not SessionFound
+        if holder ∉ SessionFound
             work = work + { approver = "" }
     return Expired
 
-Attach { request } =>
+Attach { request ∈ Object } =>
     client = "client"
     if request.client ∈ String and request.client ≠ ""
-        send Length { value = request.client } to core get client_size
+        send Length { value = request.client } to strs get client_size
         if client_size.value ≤ 40, client = request.client
     approvals = request.approvals = true
     mode = "none"
@@ -1294,7 +1383,7 @@ Attach { request } =>
             send Fail { status = 400, error = "token_required", message = "connecting needs the account's session token" } to this get no_token
             return no_token
         send AccountFor { token = request.token } to this get account
-        if account is not Account
+        if account ∉ Account
             send Fail { status = 401, error = "account_refused", message = "the account session was refused" } to this get refused
             return refused
         if account_restore ≠ null and account_restore.owner ≠ account.email
@@ -1322,8 +1411,8 @@ Attach { request } =>
                     device_id = ""
                     credential = ""
                 send ClearAccount to this
-            send ConnectAccount { token = request.token, email = account.email } to this get connected
-            if connected is not Connected
+            send ConnectAccount { token = request.token, email = account.email as String } to this get connected
+            if connected ∉ Connected
                 send Fail { status = 503, error = "gateway_unavailable", message = "the device gateway could not connect this computer" } to this get unavailable
                 return unavailable
             revoked_latch = false
@@ -1331,17 +1420,17 @@ Attach { request } =>
     if mode ≠ "none"
         account_restore = null
         send SaveAccountSession to this get saved_session
-        if saved_session is not SessionStored
+        if saved_session ∉ SessionStored
             send Fail { status = 503, error = "session_not_saved", message = "the account is connected but its private session could not be saved; retry sign-in" } to this get unsaved
             return unsaved
         send Timestamp to core get connected_at
         account_refresh_at = connected_at.value + 3600
-    send Length { value = sessions } to core get open_sessions
+    send Length { value = sessions } to lists get open_sessions
     if open_sessions.value ≥ 16
         send Fail { status = 429, error = "too_many_clients", message = "too many local clients are attached" } to this get crowded
         return crowded
     send RandomToken to this get secret
-    if secret is not Token
+    if secret ∉ Token
         send Fail { status = 503, error = "no_random_source", message = "could not create a session" } to this get no_secret
         return no_secret
     send Timestamp to core get now
@@ -1349,7 +1438,7 @@ Attach { request } =>
     session = { id = "s" + session_serial, token = secret.value, client = client, approvals = approvals, seen = now.value, generation = generation, model = "", thinking = "off", mode = "ask" }
     if account_token ≠ ""
         send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = ModelSettings } } to this get model_settings
-        if model_settings is ModelSettings, session = session + { model = model_settings.default_model }
+        if model_settings ∈ ModelSettings, session = session + { model = model_settings.default_model }
     sessions += [session]
     send StateFor { session = session } to this get state
     return Answer { status = 200, value = { protocol = protocol_version, service = service_version, session_id = session.id, session_token = secret.value, generation = generation, state = state.value } }
@@ -1358,7 +1447,7 @@ Attach { request } =>
 |
 | Never the account token or the device credential. An approval id only for
 | a session that may answer it.
-StateFor { session } =>
+StateFor { session ∈ Session } =>
     send Timestamp to core get now
     clients = 0
     approval_clients = 0
@@ -1416,33 +1505,33 @@ StateFor { session } =>
 
 | ---- Approvals: one claimant, one answer ----
 
-FindApproval { approval_id } =>
+FindApproval { approval_id ∈ Any } =>
     if approval_id ∉ String or approval_id = ""
         return NoApproval { status = 400, error = "bad_request", decision = "" }
-    awaiting = work ≠ null and (work.stage = "awaiting_approval" or work.stage = "file_confirm")
-    if awaiting and work.approval_id = approval_id
+    if work ≠ null and work.approval_id = approval_id and (work.stage = "awaiting_approval" or work.stage = "file_confirm")
         return OpenApproval
     loop one over decided
         if one.approval_id = approval_id
             return NoApproval { status = 409, error = "already_decided", decision = one.decision }
     return NoApproval { status = 404, error = "unknown_approval", decision = "" }
 
-ClaimApproval { session, request } =>
+ClaimApproval { session ∈ Session, request ∈ Object } =>
     if not session.approvals
         send Fail { status = 403, error = "approvals_not_allowed", message = "this client attached without approval capability" } to this get denied
         return denied
     send FindApproval { approval_id = request.approval_id } to this get open
-    if open is NoApproval
+    if open ∈ NoApproval
         return Answer { status = open.status, value = { error = open.error, message = "this approval is not open", decision = open.decision } }
+    assert work ≠ null
     if work.approver ≠ "" and work.approver ≠ session.id
         send Fail { status = 409, error = "claimed_elsewhere", message = "another local client is presenting this approval" } to this get taken
         return taken
     work = work + { approver = session.id }
     return Answer { status = 200, value = { claimed = true, id = work.id, stage = work.stage } }
 
-Decided { approval_id, decision, session } =>
+Decided { approval_id ∈ String, decision ∈ String, session ∈ String } =>
     decided += [{ approval_id = approval_id, decision = decision, session = session }]
-    send Length { value = decided } to core get count
+    send Length { value = decided } to lists get count
     if count.value > 20
         decided = decided[count.value - 20, length)
     return Recorded
@@ -1450,7 +1539,7 @@ Decided { approval_id, decision, session } =>
 | The answer must come from the session that holds the claim (an unclaimed
 | approval is claimed by answering it). A repeated answer is reported as
 | already decided; nothing runs twice.
-AnswerApproval { session, request } =>
+AnswerApproval { session ∈ Session, request ∈ Object } =>
     send ClaimApproval { session = session, request = request } to this get claim
     if claim.status ≠ 200
         return claim
@@ -1458,13 +1547,14 @@ AnswerApproval { session, request } =>
     if decision ≠ "approve" and decision ≠ "decline"
         send Fail { status = 400, error = "bad_request", message = "decision must be approve or decline" } to this get unclear
         return unclear
+    assert work ≠ null
     send Decided { approval_id = work.approval_id, decision = decision, session = session.id } to this
     if work.kind = "terminal"
         if decision = "decline"
             send FinishWork { state = "denied", exit_code = null, stdout = "", stderr = "the person declined the command", outcome = "", detail = "" } to this
             return Answer { status = 200, value = { stage = "declined" } }
         send StartTerminal to this get started
-        if started is not TerminalStarted
+        if started ∉ TerminalStarted
             return Answer { status = 503, value = { error = "not_started", message = "the command could not start; Mike was told it failed" } }
         return Answer { status = 200, value = { stage = "running" } }
     if decision = "decline"
@@ -1478,7 +1568,7 @@ AnswerApproval { session, request } =>
             send FinishWork { state = "", exit_code = null, stdout = "", stderr = "", outcome = "failed", detail = "no absolute search folder was chosen" } to this
             return Answer { status = 400, value = { error = "invalid_folder", message = "choose an absolute folder" } }
         send FindLocalFile { root = folder, query = request.query } to this get match
-        if match is not FileFound
+        if match ∉ FileFound
             send FinishWork { state = "", exit_code = null, stdout = "", stderr = "", outcome = "failed", detail = match.reason } to this
             return Answer { status = 404, value = { error = "no_match", message = match.reason } }
         send RandomToken to this get next
@@ -1488,7 +1578,7 @@ AnswerApproval { session, request } =>
     spawned += 1
     send MarkInflight { stage = "running" } to this
     send BeginOpenFile { path = work.file, root = work.folder, id = "open-" + spawned, adapters = adapters_dir } to this get opening
-    if opening is not FileOpening
+    if opening ∉ FileOpening
         send FinishWork { state = "", exit_code = null, stdout = "", stderr = "", outcome = "failed", detail = opening.reason } to this
         return Answer { status = 409, value = { error = "not_opened", message = opening.reason } }
     send Timestamp to core get now
@@ -1496,7 +1586,7 @@ AnswerApproval { session, request } =>
     send Delay { ms = 250, then = WorkerTick { id = work.id } } to clock
     return Answer { status = 200, value = { stage = "opening" } }
 
-StopWork { session, request } =>
+StopWork { session ∈ Session, request ∈ Object } =>
     if not session.approvals
         send Fail { status = 403, error = "approvals_not_allowed", message = "this client cannot control local work" } to this get denied
         return denied
@@ -1512,9 +1602,9 @@ StopWork { session, request } =>
 | Sign-out stops and reports current work, then forgets the account token.
 | The saved pairing stays private on disk, so signing in again as the same
 | account reuses this device rather than pairing another.
-SignOut { detail } =>
+SignOut { detail ∈ String } =>
     send ForgetAccountSession to this get forgotten
-    if forgotten is not SessionStored, return SignOutFailed
+    if forgotten ∉ SessionStored, return SignOutFailed
     send EndGeneration { reason = "signed_out", detail = detail, can_report = true } to this
     send ClearAccount to this
     connection = "signed_out"
@@ -1538,7 +1628,7 @@ RevokeThisDevice =>
     if not headless
         send Gateway { particle = RevokeDevice { device_id = revoked_id } } to this get owner_revoked
         revoked = owner_revoked
-    remote = revoked is DeviceRevoked
+    remote = revoked ∈ DeviceRevoked
     send ForgetIdentity to this
     send ClearInflight to this
     recovery = null
@@ -1562,13 +1652,13 @@ ForgetTurns =>
     turns = []
     return Forgotten
 
-ChatSettings { session } =>
+ChatSettings { session ∈ Session } =>
     if account_token = "", return Answer { status = 409, value = { error = "signed_out", message = "connect an account first" } }
     send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = ModelSettings } } to this get settings
-    if settings is not ModelSettings, return Answer { status = 503, value = { error = "settings_unavailable", message = "Mike's model settings are unavailable" } }
+    if settings ∉ ModelSettings, return Answer { status = 503, value = { error = "settings_unavailable", message = "Mike's model settings are unavailable" } }
     return Answer { status = 200, value = settings }
 
-ChatAsk { session, request } =>
+ChatAsk { session ∈ Session, request ∈ Object } =>
     if account_token = ""
         send Fail { status = 409, error = "signed_out", message = "connect an account first" } to this get out
         return out
@@ -1578,11 +1668,11 @@ ChatAsk { session, request } =>
     if request.images ≠ null
         send Stringify { value = request.images } to json get encoded_images
         send Run { command = "/usr/bin/python3", args = [adapters_dir + "/validate_images.py"], stdin = encoded_images.value } to proc get checked
-        if checked is Exception or not checked.success
+        if checked ∈ Exception or not checked.success
             return Answer { status = 400, value = { error = "invalid_images", message = "use at most three PNG/JPEG images, 2 MiB each and 4 MiB total" } }
     workspace = ""
     if request.workspace ∈ String
-        send Length { value = request.workspace } to core get size
+        send Length { value = request.workspace } to strs get size
         if size.value > 4096
             send Fail { status = 400, error = "bad_request", message = "workspace is too long" } to this get long
             return long
@@ -1596,21 +1686,21 @@ ChatAsk { session, request } =>
         if workspace = "" or request.editor.context ∉ String
             send Fail { status = 400, error = "bad_editor", message = "editor workspace/context required" } to this get invalid_context
             return invalid_context
-        send Length { value = request.editor.context } to core get context_size
+        send Length { value = request.editor.context } to strs get context_size
         if context_size.value > 32000
             send Fail { status = 400, error = "bad_editor", message = "editor context exceeds 32000 characters" } to this get oversized
             return oversized
         send RandomToken to this get binding
-        if binding is not Token
+        if binding ∉ Token
             send Fail { status = 503, error = "no_random_source", message = "could not bind editor" } to this get no_binding
             return no_binding
         editor = { binding = binding.value, mode = mode, workspace = workspace, context = request.editor.context }
     send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = Ask { text = request.text, conversation_id = request.conversation_id, device_id = device_id, workspace = workspace, editor = editor, model = request.model, thinking = request.thinking, mode = request.mode, images = request.images } } } to this get started
-    if started is Busy
+    if started ∈ Busy
         reason = "Mike is still working on the last message in this conversation"
         if started.reason ∈ String, reason = started.reason
         return Answer { status = 409, value = { error = "busy", message = reason, turn_id = started.turn_id, conversation_id = started.conversation_id } }
-    if started is not Thinking
+    if started ∉ Thinking
         reason = "Mike did not start the turn"
         if started.reason ∈ String, reason = started.reason
         send Fail { status = 400, error = "turn_rejected", message = reason } to this get unavailable
@@ -1620,13 +1710,13 @@ ChatAsk { session, request } =>
         if one.id = session.id, one = one + { model = request.model, thinking = request.thinking, mode = request.mode }
         selected_sessions += [one]
     sessions = selected_sessions
-    send RememberChat { turn_id = started.turn_id, session = session.id, editor = editor } to this
+    send RememberChat { turn_id = started.turn_id as String, session = session.id, editor = editor } to this
     return Answer { status = 200, value = { turn_id = started.turn_id, conversation_id = started.conversation_id } }
 
 | The person's conversations with Mike, the same list Mike's pages show:
 | `device = "this"` narrows it to the ones this computer took part in.
 | Device names come along so a client can say where each one happened.
-ChatConversations { request } =>
+ChatConversations { request ∈ Object } =>
     if account_token = ""
         send Fail { status = 409, error = "signed_out", message = "connect an account first" } to this get out
         return out
@@ -1640,18 +1730,18 @@ ChatConversations { request } =>
     archived = false
     if request.archived = true, archived = true
     send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = Conversations { device_id = filter, limit = limit, skip = skip, archived = archived } } } to this get listed
-    if listed is not ConversationList or not listed.ok
+    if listed ∉ ConversationList or listed.ok ≠ true
         send Fail { status = 503, error = "mike_unavailable", message = "Mike's conversations are unavailable" } to this get unavailable
         return unavailable
     named = []
     send Gateway { particle = MyDevices } to this get mine
-    if mine is Devices
-        loop one over mine.items
+    if mine ∈ Devices
+        loop one over mine.items as Array of Object
             named += [{ device_id = one.device_id, name = one.name, online = one.online = true }]
     return Answer { status = 200, value = { items = listed.items, has_more = listed.has_more, devices = named, this_device = device_id } }
 
 | One conversation's turns, oldest first, to show before continuing it.
-ChatHistory { request } =>
+ChatHistory { request ∈ Object } =>
     if account_token = ""
         send Fail { status = 409, error = "signed_out", message = "connect an account first" } to this get out
         return out
@@ -1659,18 +1749,18 @@ ChatHistory { request } =>
         send Fail { status = 400, error = "bad_request", message = "conversation_id is required" } to this get empty
         return empty
     send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = RecentConversation { conversation_id = request.conversation_id, limit = 50, skip = 0 } } } to this get recent
-    if recent is not Recent or not recent.ok
+    if recent ∉ Recent or recent.ok ≠ true
         send Fail { status = 503, error = "mike_unavailable", message = "Mike's history is unavailable" } to this get unavailable
         return unavailable
     shown = []
-    loop one over recent.turns
+    loop one over recent.turns as Array of Object
         shown += [{ text = one.text, reply = one.reply }]
     return Answer { status = 200, value = { conversation_id = request.conversation_id, turns = shown, has_more = recent.has_more } }
 
 | `/compact`: Mike folds the conversation so far into its summary (ticket
 | 196, the same `CompactConversation` Mike's page sends). It answers at once;
 | the summary is written in the background and later messages use it.
-ChatCompact { request } =>
+ChatCompact { request ∈ Object } =>
     if account_token = ""
         send Fail { status = 409, error = "signed_out", message = "connect an account first" } to this get out
         return out
@@ -1678,10 +1768,10 @@ ChatCompact { request } =>
         send Fail { status = 400, error = "bad_request", message = "conversation_id is required" } to this get empty
         return empty
     send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = CompactConversation { conversation_id = request.conversation_id } } } to this get compacting
-    if compacting is Rejected and compacting.reason ∈ String
+    if compacting ∈ Rejected and compacting.reason ∈ String
         send Fail { status = 409, error = "not_compacted", message = compacting.reason } to this get refused
         return refused
-    if compacting is not Compacting
+    if compacting ∉ Compacting
         send Fail { status = 503, error = "mike_unavailable", message = "Mike could not compact the conversation" } to this get unavailable
         return unavailable
     return Answer { status = 200, value = { conversation_id = request.conversation_id, compacting = true } }
@@ -1689,7 +1779,7 @@ ChatCompact { request } =>
 | `/rename`: the person names a conversation (ticket 193, the same
 | `RenameConversation` Mike's page sends). Mike trims it, cuts it to 80
 | characters and refuses one that looks like a credential.
-ChatRename { request } =>
+ChatRename { request ∈ Object } =>
     if account_token = ""
         send Fail { status = 409, error = "signed_out", message = "connect an account first" } to this get out
         return out
@@ -1697,17 +1787,17 @@ ChatRename { request } =>
         send Fail { status = 400, error = "bad_request", message = "conversation_id and title are required" } to this get empty
         return empty
     send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = RenameConversation { conversation_id = request.conversation_id, title = request.title } } } to this get renamed
-    if renamed is Rejected and renamed.reason ∈ String
+    if renamed ∈ Rejected and renamed.reason ∈ String
         send Fail { status = 409, error = "not_renamed", message = renamed.reason } to this get refused
         return refused
-    if renamed is not ConversationRenamed
+    if renamed ∉ ConversationRenamed
         send Fail { status = 503, error = "mike_unavailable", message = "Mike could not rename the conversation" } to this get unavailable
         return unavailable
     return Answer { status = 200, value = { conversation_id = renamed.conversation_id, title = renamed.title } }
 
 | `/archive` and `/unarchive` (ticket 193): put a conversation away or bring
 | it back. Archived is not deleted; it only leaves the list.
-ChatArchive { request } =>
+ChatArchive { request ∈ Object } =>
     if account_token = ""
         send Fail { status = 409, error = "signed_out", message = "connect an account first" } to this get out
         return out
@@ -1716,10 +1806,10 @@ ChatArchive { request } =>
         return empty
     put_away = request.archived ≠ false
     send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = ArchiveConversation { conversation_id = request.conversation_id, archived = put_away } } } to this get archived
-    if archived is Rejected and archived.reason ∈ String
+    if archived ∈ Rejected and archived.reason ∈ String
         send Fail { status = 409, error = "not_archived", message = archived.reason } to this get refused
         return refused
-    if archived is not ConversationArchived
+    if archived ∉ ConversationArchived
         send Fail { status = 503, error = "mike_unavailable", message = "Mike could not archive the conversation" } to this get unavailable
         return unavailable
     return Answer { status = 200, value = { conversation_id = archived.conversation_id, archived = archived.archived } }
@@ -1727,7 +1817,7 @@ ChatArchive { request } =>
 | `/delete` (ticket 193): the conversation and its messages and summary go
 | for good, the same `DeleteConversation` Mike's page sends. What Mike
 | learned from it stays (the owner's decision: memory is permanent).
-ChatDelete { request } =>
+ChatDelete { request ∈ Object } =>
     if account_token = ""
         send Fail { status = 409, error = "signed_out", message = "connect an account first" } to this get out
         return out
@@ -1735,10 +1825,10 @@ ChatDelete { request } =>
         send Fail { status = 400, error = "bad_request", message = "conversation_id is required" } to this get empty
         return empty
     send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = DeleteConversation { conversation_id = request.conversation_id } } } to this get deleted
-    if deleted is Rejected and deleted.reason ∈ String
+    if deleted ∈ Rejected and deleted.reason ∈ String
         send Fail { status = 409, error = "not_deleted", message = deleted.reason } to this get refused
         return refused
-    if deleted is not ConversationDeleted
+    if deleted ∉ ConversationDeleted
         send Fail { status = 503, error = "mike_unavailable", message = "Mike could not delete the conversation" } to this get unavailable
         return unavailable
     return Answer { status = 200, value = { conversation_id = deleted.conversation_id, deleted = deleted.deleted } }
@@ -1746,14 +1836,14 @@ ChatDelete { request } =>
 | A recording, as words: Mike's `Hear`, the same road a spoken question
 | takes from Mike's own pages. Nothing is kept here; the words go back to
 | the client, which shows them before anything is asked.
-ChatHear { request } =>
+ChatHear { request ∈ Object } =>
     if account_token = ""
         send Fail { status = 409, error = "signed_out", message = "connect an account first" } to this get out
         return out
     if request.audio_base64 ∉ String or request.audio_base64 = ""
         send Fail { status = 400, error = "bad_request", message = "audio_base64 is required" } to this get empty
         return empty
-    send Length { value = request.audio_base64 } to core get size
+    send Length { value = request.audio_base64 } to strs get size
     if size.value > hear_most
         send Fail { status = 413, error = "too_large", message = "the recording is longer than the service takes" } to this get long
         return long
@@ -1761,35 +1851,35 @@ ChatHear { request } =>
         send Fail { status = 400, error = "bad_request", message = "format is wav or webm" } to this get format
         return format
     send ApiCallWaiting { app = "mike", particle = Impulse { token = account_token, particle = Hear { audio_base64 = request.audio_base64, format = request.format } }, seconds = 35 } to this get heard
-    if heard is not Heard or heard.text ∉ String
+    if heard ∉ Heard or heard.text ∉ String
         send Fail { status = 503, error = "mike_unavailable", message = "Mike could not make out the recording" } to this get unavailable
         return unavailable
     return Answer { status = 200, value = { text = heard.text } }
 
 | Speech uses the same account-authenticated central API as the browser.
 | Reading receipts belong to the requesting local session and generation.
-ChatRead { session, request } =>
+ChatRead { session ∈ Session, request ∈ Object } =>
     if account_token = ""
         send Fail { status = 409, error = "signed_out", message = "connect an account first" } to this get denied
         return denied
     if request.text ∉ String or request.text = ""
         send Fail { status = 400, error = "bad_request", message = "text is required" } to this get empty
         return empty
-    send Length { value = request.text } to core get size
+    send Length { value = request.text } to strs get size
     if size.value > 16384
         send Fail { status = 413, error = "too_large", message = "speech text exceeds 16 KiB" } to this get long
         return long
     started_generation = generation
     send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = Read { text = request.text } } } to this get reading
-    if generation ≠ started_generation or reading is not Speaking or reading.reading_id ∉ String
+    if generation ≠ started_generation or reading ∉ Speaking or reading.reading_id ∉ String
         send Fail { status = 503, error = "speech_unavailable", message = "Mike could not start speech" } to this get failed
         return failed
     readings += [{ id = reading.reading_id, session = session.id, generation = generation }]
-    send Length { value = readings } to core get many
+    send Length { value = readings } to lists get many
     if many.value > 64, readings = readings[many.value - 64, length)
     return Answer { status = 200, value = { reading_id = reading.reading_id } }
 
-ChatSpoken { session, request } =>
+ChatSpoken { session ∈ Session, request ∈ Object } =>
     owned = false
     loop reading over readings
         if reading.id = request.reading_id and reading.session = session.id and reading.generation = generation, owned = true
@@ -1798,7 +1888,7 @@ ChatSpoken { session, request } =>
         return denied
     started_generation = generation
     send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = Spoken { reading_id = request.reading_id } } } to this get speech
-    if generation ≠ started_generation or speech is not Speech
+    if generation ≠ started_generation or speech ∉ Speech
         send Fail { status = 503, error = "speech_unavailable", message = "Mike's speech is unavailable" } to this get failed
         return failed
     if speech.stage ≠ "speaking"
@@ -1809,13 +1899,13 @@ ChatSpoken { session, request } =>
     return Answer { status = 200, value = { stage = speech.stage, audio_base64 = speech.audio_base64, format = speech.format, reason = speech.reason } }
 
 | Session bindings are a bounded working set, not another chat database.
-RememberChat { turn_id, session, editor } =>
+RememberChat { turn_id ∈ String, session ∈ String, editor ∈ Editor ∪ Null } =>
     turns += [{ turn_id = turn_id, session = session, editor = editor }]
-    send Length { value = turns } to core get count
+    send Length { value = turns } to lists get count
     if count.value > 128, turns = turns[count.value - 128, length)
     return Remembered
 
-OwnTurn { session, turn_id } =>
+OwnTurn { session ∈ Session, turn_id ∈ Any } =>
     loop one over turns
         if one.turn_id = turn_id and one.session = session.id
             return TurnOwned
@@ -1823,35 +1913,35 @@ OwnTurn { session, turn_id } =>
 
 | Explicit resumption verifies central ownership before binding an existing
 | turn to this session. It never asks again or replays an action/approval.
-ChatResume { session, request } =>
+ChatResume { session ∈ Session, request ∈ Object } =>
     if account_token = "" or request.turn_id ∉ String or request.turn_id = ""
         send Fail { status = 409, error = "signed_out", message = "connect an account and name a turn" } to this get denied
         return denied
     send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = Progress { turn_id = request.turn_id } } } to this get turn
-    if turn is not Turn or turn.turn_id ≠ request.turn_id
+    if turn ∉ Turn or turn.turn_id ≠ request.turn_id
         send Fail { status = 404, error = "unknown_turn", message = "that turn is unavailable for this account" } to this get missing
         return missing
     send OwnTurn { session = session, turn_id = request.turn_id } to this get owned
-    if owned is not TurnOwned, send RememberChat { turn_id = request.turn_id, session = session.id } to this
-    send ChatView { session = session, turn = turn, id = request.turn_id } to this get view
+    if owned ∉ TurnOwned, send RememberChat { turn_id = request.turn_id, session = session.id } to this
+    send ChatView { session = session, turn = turn, id = request.turn_id as String } to this get view
     return view
 
-ChatProgress { session, request } =>
+ChatProgress { session ∈ Session, request ∈ Object } =>
     send OwnTurn { session = session, turn_id = request.turn_id } to this get owned
-    if owned is not TurnOwned
+    if owned ∉ TurnOwned
         send Fail { status = 404, error = "unknown_turn", message = "this session did not start or resume that turn" } to this get unknown
         return unknown
     binding = ""
     loop one over turns
-        if one.turn_id = request.turn_id and one.session = session.id and one.editor ∈ Object, binding = one.editor.binding
+        if one.turn_id = request.turn_id and one.session = session.id and one.editor ≠ null, binding = one.editor.binding
     send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = Progress { turn_id = request.turn_id, binding = binding } } } to this get turn
-    if turn is not Turn
+    if turn ∉ Turn
         send Fail { status = 503, error = "mike_unavailable", message = "Mike's progress is unavailable" } to this get unavailable
         return unavailable
-    send ChatView { session = session, turn = turn, id = request.turn_id } to this get view
+    send ChatView { session = session, turn = turn, id = request.turn_id as String } to this get view
     return view
 
-ChatView { session, turn, id } =>
+ChatView { session ∈ Session, turn ∈ Object, id ∈ String } =>
     previous = null
     nonce = ""
     loop one over turns
@@ -1862,7 +1952,7 @@ ChatView { session, turn, id } =>
         nonce = ""
     if turn.stage = "confirm" and (previous ≠ turn.pending or nonce = "")
         send RandomToken to this get minted
-        if minted is not Token
+        if minted ∉ Token
             send Fail { status = 503, error = "no_random_source", message = "could not identify the question" } to this get failed
             return failed
         nonce = minted.value
@@ -1886,13 +1976,13 @@ ChatView { session, turn, id } =>
         if one.turn_id = id and one.session = session.id and one.editor ∈ Object, editor_request = turn.editor_request
     return Answer { status = 200, value = { turn_id = id, stage = turn.stage, reply = reply, say = say, confirmation_id = nonce, steps = steps, work_id = work_id, editor_request = editor_request, model = turn.model, thinking = turn.thinking, mode = turn.mode } }
 
-ChatConfirm { session, request } =>
+ChatConfirm { session ∈ Session, request ∈ Object } =>
     send OwnTurn { session = session, turn_id = request.turn_id } to this get owned
     pending = null
     loop one over turns
         if one.turn_id = request.turn_id and one.session = session.id and one.nonce ∈ String and one.nonce ≠ "" and one.nonce = request.confirmation_id
             pending = one.pending
-    if owned is not TurnOwned or request.yes ∉ Boolean or pending = null
+    if owned ∉ TurnOwned or request.yes ∉ Boolean or pending = null
         send Fail { status = 409, error = "stale_question", message = "read the current question before answering" } to this get unknown
         return unknown
     | Consume before sending: a lost reply never becomes a duplicate yes.
@@ -1902,7 +1992,7 @@ ChatConfirm { session, request } =>
         kept += [one]
     turns = kept
     send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = Confirm { turn_id = request.turn_id, yes = request.yes, expected_pending = pending } } } to this get sent
-    if sent is not Confirmed
+    if sent ∉ Confirmed
         send Fail { status = 409, error = "decision_unconfirmed", message = "the decision was not confirmed; inspect progress instead of retrying it" } to this get unavailable
         return unavailable
     return Answer { status = 200, value = { sent = sent.sent = true } }
@@ -1926,13 +2016,13 @@ ChatConfirm { session, request } =>
 
 LoadHeadless =>
     send ReadPrivate { path = state_dir + "/mode" } to this get mode
-    if mode is not ReadText or mode.text ≠ "headless"
+    if mode ∉ ReadText or mode.text ≠ "headless"
         return NotHeadless
     send ReadPrivate { path = state_dir + "/owner" } to this get saved_owner
-    if saved_owner is not ReadText or saved_owner.text = ""
+    if saved_owner ∉ ReadText or saved_owner.text = ""
         return NotHeadless
     send LoadIdentity { owner = saved_owner.text } to this get saved
-    if saved is not SavedIdentity
+    if saved ∉ SavedIdentity
         return NotHeadless
     headless = true
     account_email = saved_owner.text
@@ -1945,16 +2035,16 @@ LoadHeadless =>
 
 LoadDeviceLedger =>
     send ReadPrivate { path = state_dir + "/grants" } to this get saved_grants
-    if saved_grants is ReadText
+    if saved_grants ∈ ReadText
         send Parse { text = saved_grants.text } to json get parsed
-        if parsed is not Exception and parsed.value ∈ Array, grants = parsed.value
+        if parsed ∉ Exception and parsed.value ∈ Array of Grant, grants = parsed.value
     send ReadPrivate { path = state_dir + "/seen" } to this get saved_seen
-    if saved_seen is ReadText
+    if saved_seen ∈ ReadText
         send Parse { text = saved_seen.text } to json get parsed_seen
-        if parsed_seen is not Exception and parsed_seen.value ∈ Array, seen_tasks = parsed_seen.value
+        if parsed_seen ∉ Exception and parsed_seen.value ∈ Array of String, seen_tasks = parsed_seen.value
     return DeviceLedgerLoaded
 
-StartEnrollment { session, request } =>
+StartEnrollment { session ∈ Session, request ∈ Object } =>
     if not session.approvals
         send Fail { status = 403, error = "approvals_not_allowed", message = "this client attached without control capability" } to this get denied
         return denied
@@ -1965,7 +2055,7 @@ StartEnrollment { session, request } =>
     if expected ∉ String or expected = ""
         send Fail { status = 400, error = "account_required", message = "name the account that will confirm the code" } to this get anonymous
         return anonymous
-    send Length { value = expected } to core get expected_size
+    send Length { value = expected } to strs get expected_size
     if expected_size.value > 200
         send Fail { status = 400, error = "account_required", message = "the account name is too long" } to this get long_account
         return long_account
@@ -1974,61 +2064,64 @@ StartEnrollment { session, request } =>
     if name = ""
         name = "Mike server"
         send Run { command = "uname", args = ["-n"] } to proc get machine
-        if machine is not Exception and machine.success
+        if machine ∉ Exception and machine.success
             send Trim { value = machine.stdout } to strs get host_name
             if host_name.value ≠ "", name = "Mike on " + host_name.value
-    send Length { value = name } to core get name_size
+    send Length { value = name } to strs get name_size
     if name_size.value > 80
         send Fail { status = 400, error = "bad_request", message = "the name is too long" } to this get long_name
         return long_name
     send RandomToken to this get secret
-    if secret is not Token
+    if secret ∉ Token
         send Fail { status = 503, error = "no_random_source", message = "could not create a device credential" } to this get no_secret
         return no_secret
     send ApiCall { app = "mike-interface", particle = Open { particle = BeginEnrollment { name = name, platform = "linux", credential = secret.value } } } to this get started
-    if started is not EnrollmentStarted
+    if started ∉ EnrollmentStarted
         reason = "the device gateway could not start an enrollment"
-        if started is Rejected, reason = started.reason
+        if started ∈ Rejected and started.reason ∈ String, reason = started.reason
         send Fail { status = 503, error = "gateway_unavailable", message = reason } to this get unavailable
         return unavailable
     send Timestamp to core get now
-    enrollment = { id = started.enrollment_id, user_code = started.user_code, account = expected, name = name, secret = secret.value, state = "pending", expires_at = now.value + started.expires_in, detail = "" }
+    expires_in = started.expires_in as Number
+    enrollment = { id = started.enrollment_id as String, user_code = started.user_code as String, account = expected, name = name, secret = secret.value, state = "pending", expires_at = now.value + expires_in, detail = "" }
     send Notice { text = "enrollment started for " + expected + "; waiting for the code to be confirmed in Mike" } to this
     return Answer { status = 200, value = { user_code = started.user_code, expires_in = started.expires_in, name = name, account = expected } }
 
-PollEnrollment { now } =>
+PollEnrollment { now ∈ Number } =>
     if enrollment = null or enrollment.state ≠ "pending"
         return NoEnrollment
     if now ≥ enrollment.expires_at
         enrollment = enrollment + { state = "expired", detail = "the code expired before it was confirmed" }
         return EnrollmentEnded
     send ApiCall { app = "mike-interface", particle = Open { particle = PollEnrollment { enrollment_id = enrollment.id, credential = enrollment.secret } } } to this get polled
-    if polled is EnrollmentExpired or polled is Forbidden
+    if polled ∈ EnrollmentExpired or polled ∈ Forbidden
         enrollment = enrollment + { state = "expired", detail = "the gateway no longer knows this enrollment" }
         return EnrollmentEnded
-    if polled is not EnrollmentConfirmed
+    if polled ∉ EnrollmentConfirmed
         return EnrollmentWaiting
-    if polled.owner ≠ enrollment.account
-        send ApiCall { app = "mike-interface", particle = Open { particle = RevokeSelf { device_id = polled.device_id, credential = enrollment.secret } } } to this
-        enrollment = enrollment + { state = "refused", detail = "the code was confirmed by " + polled.owner + ", not " + enrollment.account + "; that pairing was revoked at once" }
+    owner = polled.owner as String
+    paired_id = polled.device_id as String
+    if owner ≠ enrollment.account
+        send ApiCall { app = "mike-interface", particle = Open { particle = RevokeSelf { device_id = paired_id, credential = enrollment.secret } } } to this
+        enrollment = enrollment + { state = "refused", detail = "the code was confirmed by " + owner + ", not " + enrollment.account + "; that pairing was revoked at once" }
         send Notice { text = "enrollment refused: confirmed by an unexpected account; the pairing was revoked" } to this
         return EnrollmentEnded
-    send SaveIdentity { owner = polled.owner, id = polled.device_id, secret = enrollment.secret } to this get stored
+    send SaveIdentity { owner = owner, id = paired_id, secret = enrollment.secret } to this get stored
     send WritePrivate { path = state_dir + "/mode", text = "headless" } to this get marked
     headless = true
-    account_email = polled.owner
-    device_id = polled.device_id
+    account_email = owner
+    device_id = paired_id
     credential = enrollment.secret
     connection = "offline"
     revoked_latch = false
     grants = []
     seen_tasks = []
     send Run { command = "rm", args = ["-f", "--", state_dir + "/revoked", state_dir + "/grants", state_dir + "/seen"] } to proc
-    detail = "enrolled as " + polled.name + " for " + polled.owner + "; it runs nothing until a grant is added here"
-    if stored is not Written or marked is not Written
+    detail = "enrolled as $polled.name for " + owner + "; it runs nothing until a grant is added here"
+    if stored ∉ Written or marked ∉ Written
         detail = detail + " (the pairing could not be saved privately and will be lost on restart)"
     enrollment = enrollment + { state = "confirmed", detail = detail, secret = "" }
-    send Notice { text = "enrolled this server as a headless device for " + polled.owner + "; no grants yet" } to this
+    send Notice { text = "enrolled this server as a headless device for " + owner + "; no grants yet" } to this
     return EnrollmentEnded
 
 SaveGrants =>
@@ -2037,28 +2130,28 @@ SaveGrants =>
     return wrote
 
 | Words of one prefix, split on spaces: "git status" → ["git", "status"].
-PrefixWords { text } =>
+PrefixWords { text ∈ Any } =>
     if text ∉ String
         return Words { ok = false, items = [] }
     send Split { value = text, separator = " " } to strs get parts
     words = []
     loop part over parts.value
         if part ≠ "", words += [part]
-    send Length { value = words } to core get count
+    send Length { value = words } to lists get count
     if count.value < 1 or count.value > 8
         return Words { ok = false, items = [] }
     loop word over words
-        send Length { value = word } to core get size
+        send Length { value = word } to strs get size
         if size.value > 200
             return Words { ok = false, items = [] }
     return Words { ok = true, items = words }
 
-PrefixList { items } =>
+PrefixList { items ∈ Any } =>
     if items = null
         return Prefixes { ok = true, items = [] }
     if items ∉ Array
         return Prefixes { ok = false, items = [] }
-    send Length { value = items } to core get count
+    send Length { value = items } to lists get count
     if count.value > 32
         return Prefixes { ok = false, items = [] }
     kept = []
@@ -2069,7 +2162,7 @@ PrefixList { items } =>
         kept += [words.items]
     return Prefixes { ok = true, items = kept }
 
-AddGrant { session, request } =>
+AddGrant { session ∈ Session, request ∈ Object } =>
     if not session.approvals
         send Fail { status = 403, error = "approvals_not_allowed", message = "this client attached without control capability" } to this get denied
         return denied
@@ -2084,12 +2177,12 @@ AddGrant { session, request } =>
         send Fail { status = 400, error = "invalid_root", message = "the project directory must be an absolute path" } to this get relative
         return relative
     send Run { command = "realpath", args = ["-e", "--", root] } to proc get resolved
-    if resolved is Exception or not resolved.success
+    if resolved ∈ Exception or not resolved.success
         send Fail { status = 400, error = "invalid_root", message = "the project directory does not exist" } to this get missing_root
         return missing_root
     send Trim { value = resolved.stdout } to strs get real_root
     send Run { command = "test", args = ["-d", real_root.value] } to proc get is_dir
-    if is_dir is Exception or not is_dir.success
+    if is_dir ∈ Exception or not is_dir.success
         send Fail { status = 400, error = "invalid_root", message = "the project path is not a directory" } to this get not_dir
         return not_dir
     minutes = 480
@@ -2112,7 +2205,7 @@ AddGrant { session, request } =>
     if run.items = [] and ask.items = []
         send Fail { status = 400, error = "bad_request", message = "grant at least one command" } to this get empty
         return empty
-    send Length { value = grants } to core get held
+    send Length { value = grants } to lists get held
     if held.value ≥ 16
         send Fail { status = 409, error = "too_many_grants", message = "this computer holds 16 grants; revoke one first" } to this get crowded
         return crowded
@@ -2126,22 +2219,22 @@ AddGrant { session, request } =>
             if one = tool, known = true
         if not known
             send Run { command = "sh", args = ["-c", "command -v -- \"\$1\" >/dev/null 2>&1", "mike-grant", tool] } to proc get found
-            if found is Exception or not found.success, missing += [tool]
+            if found ∈ Exception or not found.success, missing += [tool]
     send RandomToken to this get token
-    if token is not Token
+    if token ∉ Token
         send Fail { status = 503, error = "no_random_source", message = "could not name the grant" } to this get no_id
         return no_id
     send Timestamp to core get now
     grant = { id = "g" + token.value[0, 12), owner = account_email, device_id = device_id, root = real_root.value, run = run.items, ask = ask.items, created_at = now.value, expires_at = now.value + minutes * 60, timeout_seconds = timeout, missing = missing }
     grants += [grant]
     send SaveGrants to this get saved
-    if saved is not Written
+    if saved ∉ Written
         send Note { text = "The grant could not be saved privately; it lasts until this service stops." } to this
     send Note { text = "Grant " + grant.id + " added for " + grant.root + "." } to this
     send Notice { text = "grant " + grant.id + " added for " + grant.root + " (" + minutes + " min)" } to this
     return Answer { status = 200, value = { grant = grant } }
 
-RevokeGrantLocally { session, request } =>
+RevokeGrantLocally { session ∈ Session, request ∈ Object } =>
     if not session.approvals
         send Fail { status = 403, error = "approvals_not_allowed", message = "this client attached without control capability" } to this get denied
         return denied
@@ -2157,7 +2250,7 @@ RevokeGrantLocally { session, request } =>
 | Removing a grant also stops a command running under it; the result says
 | it was stopped. The gateway is told on the next heartbeat (the grant is
 | no longer advertised); while it cannot be reached nothing new arrives.
-DropGrants { ids, why } =>
+DropGrants { ids ∈ Array of Any, why ∈ String } =>
     kept = []
     dropped = []
     loop grant over grants
@@ -2195,10 +2288,10 @@ AdvertisedGrants =>
         send Note { text = "An expired grant was removed." } to this
     return Advertised { items = shown }
 
-Covers { prefixes, argv } =>
-    send Length { value = argv } to core get argc
+Covers { prefixes ∈ Array of Array of String, argv ∈ Array of String } =>
+    send Length { value = argv } to lists get argc
     loop prefix over prefixes
-        send Length { value = prefix } to core get words
+        send Length { value = prefix } to lists get words
         if words.value ≤ argc.value and argv[0, words.value) = prefix
             return Covered { yes = true }
     return Covered { yes = false }
@@ -2206,7 +2299,7 @@ Covers { prefixes, argv } =>
 | The local decision for one delivered step, made from this machine's own
 | grant, never from what the gateway says about it. The directory is
 | resolved here (symlinks, `..`) and must stay inside the grant's root.
-GrantCheck { grant_id, argv, cwd, confirmed } =>
+GrantCheck { grant_id ∈ String, argv ∈ Array of String, cwd ∈ String, confirmed ∈ Boolean } =>
     found = null
     loop grant over grants
         if grant.id = grant_id, found = grant
@@ -2227,16 +2320,16 @@ GrantCheck { grant_id, argv, cwd, confirmed } =>
         if tool = argv[0]
             return GrantRefuses { reason = "`" + tool + "` is not installed here" }
     send Run { command = "realpath", args = ["-e", "--", cwd] } to proc get resolved
-    if resolved is Exception or not resolved.success
+    if resolved ∈ Exception or not resolved.success
         return GrantRefuses { reason = "the working directory does not exist" }
     send Trim { value = resolved.stdout } to strs get real
     send Run { command = "test", args = ["-d", real.value] } to proc get is_dir
-    if is_dir is Exception or not is_dir.success
+    if is_dir ∈ Exception or not is_dir.success
         return GrantRefuses { reason = "the working directory is not a directory" }
     inside = real.value = found.root or found.root = "/"
     if not inside
-        send Length { value = real.value } to core get real_size
-        send Length { value = found.root } to core get root_size
+        send Length { value = real.value } to strs get real_size
+        send Length { value = found.root } to strs get root_size
         if real_size.value > root_size.value + 1
             inside = real.value[0, root_size.value + 1) = found.root + "/"
     if not inside
@@ -2244,12 +2337,12 @@ GrantCheck { grant_id, argv, cwd, confirmed } =>
     return GrantAllows { cwd = real.value, timeout = found.timeout_seconds }
 
 | Delivered-task ids this service has received, kept across restarts.
-SeenBefore { id } =>
+SeenBefore { id ∈ String } =>
     loop one over seen_tasks
         if one = id
             return Seen { yes = true }
     seen_tasks += [id]
-    send Length { value = seen_tasks } to core get count
+    send Length { value = seen_tasks } to lists get count
     if count.value > 64
         seen_tasks = seen_tasks[count.value - 64, length)
     send Stringify { value = seen_tasks } to json get text
@@ -2257,17 +2350,17 @@ SeenBefore { id } =>
     return Seen { yes = false }
 
 | Only the original registered editor session can report/close editor work.
-EditorRelay { session, request, close } =>
+EditorRelay { session ∈ Session, request ∈ Object, close ∈ Boolean } =>
     binding = ""
     loop one over turns
-        if one.turn_id = request.turn_id and one.session = session.id and one.editor ∈ Object, binding = one.editor.binding
+        if one.turn_id = request.turn_id and one.session = session.id and one.editor ≠ null, binding = one.editor.binding
     if binding = ""
         send Fail { status = 403, error = "editor_unavailable", message = "this session does not own that editor" } to this get refused
         return refused
-    particle = EditorResult { turn_id = request.turn_id, binding = binding, editor_request_id = request.id, editor_result = request.result }
+    particle ∈ Particle = EditorResult { turn_id = request.turn_id, binding = binding, editor_request_id = request.id, editor_result = request.result }
     if close, particle = EditorClosed { turn_id = request.turn_id, binding = binding }
     send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = particle } } to this get answer
-    if answer is not EditorAcknowledged and answer is not EditorClosed
+    if answer ∉ EditorAcknowledged and answer ∉ EditorClosed
         send Fail { status = 409, error = "stale_editor_request", message = "the editor operation was not acknowledged; do not replay the edit" } to this get stale
         return stale
     if close
@@ -2278,7 +2371,7 @@ EditorRelay { session, request, close } =>
         turns = kept
     return Answer { status = 200, value = { acknowledged = true } }
 
-EndEditorSession { id } =>
+EndEditorSession { id ∈ String } =>
     loop one over turns
         if one.session = id and one.editor ∈ Object and account_token ≠ ""
             send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = EditorClosed { turn_id = one.turn_id, binding = one.editor.binding } } } to this

@@ -7,18 +7,18 @@
 |   Posted => Posts { items = [{ url, body }] }
 |   Forget => clears the record and the queue
 
-posted = []
-replies = []
+posted ∈ Array of { url ∈ String, body ∈ String } = []
+replies ∈ Array of String = []
 
-Post { url, body } =>
+Post { url ∈ String, body ∈ String, … } =>
     posted += [{ url = url, body = body }]
     if replies = []
         return HttpResponse { ok = true, status = 503, body = "" }
     answer = replies[0]
-    replies = replies (0, length)
+    replies = replies(0, length)
     return HttpResponse { ok = true, status = 200, body = answer }
 
-Reply { body } =>
+Reply { body ∈ String } =>
     replies += [body]
     return Replying
 

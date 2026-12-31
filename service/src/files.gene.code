@@ -2,11 +2,11 @@
 | the approving local client (the Desktop's OS folder picker). A remote task
 | is only an invitation to start this workflow.
 
-FindLocalFile { root, query } =>
-    if root ∉ String or query ∉ String
+FindLocalFile { root ∈ String, query ∈ Any } =>
+    if query ∉ String
         return FileRefused { reason = "choose a folder and enter a filename" }
-    send Length { value = root } to core get root_length
-    send Length { value = query } to core get query_length
+    send Length { value = root } to strs get root_length
+    send Length { value = query } to strs get query_length
     if root_length.value < 2 or root_length.value > 500 or root[0, 1) ≠ "/"
         return FileRefused { reason = "choose an absolute folder path" }
     if query_length.value < 2 or query_length.value > 100
@@ -15,9 +15,9 @@ FindLocalFile { root, query } =>
     if slash.yes
         return FileRefused { reason = "enter a filename, not a path" }
     send Run { command = "find", args = ["-P", root, "-maxdepth", "6", "-type", "f", "-iname", "*" + query + "*", "-print", "-quit"] } to proc get found
-    if found is Exception or not found.success
+    if found ∈ Exception or not found.success
         return FileRefused { reason = "could not search that folder" }
-    send Length { value = found.stdout } to core get output_length
+    send Length { value = found.stdout } to strs get output_length
     if output_length.value = 0
         return FileRefused { reason = "no matching file in that folder" }
     path = found.stdout
@@ -31,8 +31,8 @@ FindLocalFile { root, query } =>
 | path. It does not accept a server-supplied path. The opener can wait on the
 | portal for minutes, so it runs as a tracked child (companion.gene.code
 | collects its exit) rather than blocking every local client.
-BeginOpenFile { path, root, id, adapters } =>
-    if path ∉ String or path = ""
+BeginOpenFile { path ∈ String, root ∈ String, id ∈ String, adapters ∈ String } =>
+    if path = ""
         return FileRefused { reason = "no file was selected" }
     send FileInChosenFolder { path = path, root = root } to this get scope
     if not scope.ok
@@ -40,22 +40,24 @@ BeginOpenFile { path, root, id, adapters } =>
     | Pass the verified descriptor to the document portal. A pathname swap
     | after the review cannot redirect the file it receives.
     send Spawn { id = id, command = "/usr/bin/python3", args = [adapters + "/secure_open.py", root, path], cwd = adapters } to proc get opened
-    if opened is Exception
+    if opened ∈ Exception
         return FileRefused { reason = "the document portal could not open the reviewed file" }
     return FileOpening { id = opened.id, pid = opened.pid }
 
 | Recheck the chosen folder and exact candidate immediately before opening.
 | `find -P` avoids following links while searching; this check also rejects a
 | file whose resolved target lies outside the chosen folder.
-FileInChosenFolder { path, root } =>
-    if root ∉ String or root = "" or path ∉ String or path = ""
+FileInChosenFolder { path ∈ String, root ∈ String } =>
+    if root = "" or path = ""
         return Scope { ok = false }
     send Run { command = "realpath", args = ["-e", "--", root] } to proc get selected
-    send Run { command = "realpath", args = ["-e", "--", path] } to proc get actual
-    if selected is Exception or actual is Exception or not selected.success or not actual.success
+    if selected ∈ Exception or not selected.success
         return Scope { ok = false }
-    send Length { value = selected.stdout } to core get folder_size
-    send Length { value = actual.stdout } to core get file_size
+    send Run { command = "realpath", args = ["-e", "--", path] } to proc get actual
+    if actual ∈ Exception or not actual.success
+        return Scope { ok = false }
+    send Length { value = selected.stdout } to strs get folder_size
+    send Length { value = actual.stdout } to strs get file_size
     if folder_size.value < 2 or file_size.value < 3
         return Scope { ok = false }
     if selected.stdout[folder_size.value - 1, folder_size.value) ≠ "\n" or actual.stdout[file_size.value - 1, file_size.value) ≠ "\n"
@@ -68,17 +70,17 @@ FileInChosenFolder { path, root } =>
         return Scope { ok = false }
     prefix = folder + "/"
     if folder = "/", prefix = "/"
-    send Length { value = prefix } to core get prefix_size
-    send Length { value = file } to core get actual_size
+    send Length { value = prefix } to strs get prefix_size
+    send Length { value = file } to strs get actual_size
     if actual_size.value ≤ prefix_size.value
         return Scope { ok = false }
     if file[0, prefix_size.value) ≠ prefix
         return Scope { ok = false }
     return Scope { ok = true }
 
-Contains { text, needle } =>
-    send Length { value = text } to core get text_length
-    send Length { value = needle } to core get size
+Contains { text ∈ String, needle ∈ String } =>
+    send Length { value = text } to strs get text_length
+    send Length { value = needle } to strs get size
     if size.value = 0
         return ContainsResult { yes = true }
     if size.value > text_length.value
