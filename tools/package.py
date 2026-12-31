@@ -32,6 +32,10 @@ CODE_REQUIREMENT = (">=2.12.1 <2.15.0 pin=v2.14.5 "
                     "sha256=f136458b60c8347cacfe15ee5089e74d8080053526d0121e69617ac82dbae723 bind=exact")
 
 
+# The module ABI of Code 3.0.
+MODULE_ABI = 2
+
+
 def series(version: str) -> str:
     """`>=<version> <major.(minor+1).0`: a Desktop needs at least the service
     released with it, within the same minor series (protocol 1 throughout)."""
@@ -76,8 +80,11 @@ def stage_service(stage: Path, version: str) -> None:
         if hashlib.sha256(path.read_bytes()).hexdigest() != pin["sha256"]:
             raise SystemExit(f"{module}: installed module differs from lockfile")
         shutil.copy2(path, staged / f"{module}.so")
-        # What it takes and answers: Code 3.0 asks for it beside the module.
-        shutil.copy2(path.with_suffix(".json"), staged / f"{module}.json")
+        # What it takes and answers, which Code 3.0 asks for. An installed
+        # module's is in the lockfile; the package has none, so it goes beside.
+        said = {"name": pin["name"], "version": pin["version"], "abi_version": MODULE_ABI, "platforms": {}}
+        said.update({key: pin[key] for key in ("handlers", "setup", "capabilities") if key in pin})
+        (staged / f"{module}.json").write_text(json.dumps(said, indent=2) + "\n")
     client = stage / "client"
     client.mkdir()
     for name in ("mike_service.py", "service_control.py", "images.py"):
