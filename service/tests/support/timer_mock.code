@@ -1,14 +1,15 @@
 | A stand-in for `timer`: a delay is recorded and never fires, so a fixture
 | drives every tick itself.
 
-armed = []
+armed ∈ Array of Any = []
+asked = 0
 
-Delay { ms, then } =>
+Delay { ms ∈ Number, then ∈ Any } =>
     armed += [then]
-    emit Length { value = armed } to core get count
-    return DelayResult { value = count.value }
+    asked += 1
+    return DelayResult { value = asked }
 
-Cancel { id } =>
+Cancel { id ∈ Number ∪ Null } =>
     return CancelResult { ok = false }
 
 Armed =>

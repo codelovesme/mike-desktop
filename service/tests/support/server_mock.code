@@ -1,7 +1,7 @@
 | A stand-in for `http_server`: binds nothing. A fixture sends Request
 | particles to the program directly.
 
-Config { host, port } =>
+Config { host ∈ String, port ∈ Number, … } =>
     return ConfigResult { ok = true }
 
 Listen =>

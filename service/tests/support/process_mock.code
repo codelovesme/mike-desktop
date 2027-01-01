@@ -14,82 +14,82 @@
 | `cat /proc/sys/kernel/random/uuid ...` answers a fresh pair each time, so
 | tokens the service makes are distinct.
 
-ran = []
+ran ∈ Array of { command ∈ String, args ∈ Array of String, stdin ∈ String ∪ Null, spawned ∈ Boolean } = []
 next_code = 0
 next_stderr = ""
-lines = []
-rules = []
+lines ∈ Array of String = []
+rules ∈ Array of { command ∈ String, arg ∈ String, stdout ∈ String, code ∈ Number } = []
 child_alive = true
-child_code = null
+child_code ∈ Number ∪ Null = null
 fresh = 0
+spawns = 0
 
-Run { command, args, stdin } =>
+Run { command ∈ String, args ∈ Array of String ∪ Null as given, stdin ∈ String ∪ Null, … } =>
+    args ∈ Array of String = []
+    if given ≠ null, args = given
     ran += [{ command = command, args = args, stdin = stdin, spawned = false }]
     code = next_code
     err = next_stderr
     next_code = 0
     next_stderr = ""
-    out = ""
-    if lines ≠ []
-        out = lines[0]
-        lines = lines (0, length)
+    out ∈ String = ""
+    said = lines[0]
+    if said ≠ null
+        out = said
+        lines = lines(0, length)
         return RunResult { code = code, success = code = 0, stdout = out, stderr = err }
-    if command = "cat" and args ∈ Array and args ≠ [] and args[0] = "/proc/sys/kernel/random/uuid"
+    if command = "cat" and args[0] = "/proc/sys/kernel/random/uuid"
         fresh += 1
         digits = "" + fresh
-        emit Length { value = digits } to core get size
-        pad = ""
-        loop
-            emit Length { value = pad } to core get padded
-            if padded.value + size.value ≥ 12
-                break
-            pad += "0"
+        | Twelve digits, with zeros in front.
+        pad = "00000000000"
+        if digits[1] ≠ null, pad = "0000000000"
+        if digits[2] ≠ null, pad = "000000000"
         out = "aaaaaaaa-bbbb-cccc-dddd-" + pad + digits + "\n11111111-2222-3333-4444-555555555555\n"
         return RunResult { code = 0, success = true, stdout = out, stderr = "" }
     loop rule over rules
         matches = rule.command = command
         if matches and rule.arg ≠ ""
             found = false
-            if args ∈ Array
-                loop one over args
-                    if one = rule.arg, found = true
+            loop one over args
+                if one = rule.arg, found = true
             matches = found
         if matches
             return RunResult { code = rule.code, success = rule.code = 0, stdout = rule.stdout, stderr = err }
     return RunResult { code = code, success = code = 0, stdout = out, stderr = err }
 
-Spawn { id, command, args, cwd } =>
+Spawn { id ∈ String, command ∈ String, args ∈ Array of String, … } =>
     ran += [{ command = command, args = args, stdin = null, spawned = true }]
-    emit Length { value = ran } to core get count
-    return SpawnResult { id = id, pid = 4000 + count.value }
+    spawns += 1
+    return SpawnResult { id = id, pid = 4000 + spawns }
 
-Status { id } =>
+Status { id ∈ String } =>
     state = "running"
     if not child_alive, state = "exited"
     if not child_alive and child_code ≠ 0, state = "failed"
     return StatusResult { id = id, alive = child_alive, code = child_code, status = state }
 
-Wait { id } =>
+Wait { id ∈ String } =>
     return StatusResult { id = id, alive = false, code = 0, status = "exited" }
 
-Kill { id } =>
+Kill { id ∈ String } =>
     ran += [{ command = "<kill>", args = [id], stdin = null, spawned = false }]
     return KillResult { id = id, killed = true }
 
-Alive { alive, code } =>
+Alive { alive ∈ Boolean, code ∈ Number ∪ Null } =>
     child_alive = alive
     child_code = code
     return AliveSet
 
-Say { stdout } =>
+Say { stdout ∈ String } =>
     lines += [stdout]
     return Saying { queued = lines }
 
-Respond { command, arg, stdout, code } =>
+Respond { command ∈ String, arg ∈ String, stdout ∈ String, code ∈ Number } =>
     rules = [{ command = command, arg = arg, stdout = stdout, code = code }] + rules
     return Responding
 
-Fail { code, stderr } =>
+Fail { code ∈ Number, stderr ∈ String } =>
     next_code = code
     next_stderr = stderr
     return Failing { ok = true }

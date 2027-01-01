@@ -8,7 +8,7 @@ import base64, io, json, os, queue, runpy, secrets, shlex, subprocess, sys, temp
 from pathlib import Path
 from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[1];APPS=ROOT.parent/'my-euglena-apps'
-os.environ.setdefault('CODE_BIN',str(Path.home()/'.local/share/cdlvsm/packages/code/v2.14.5/code'))
+os.environ.setdefault('CODE_BIN',str(Path.home()/'.local/share/cdlvsm/packages/code/v3.0.0/code'))
 helpers=runpy.run_path(str(ROOT/'tools/service-e2e.py'))
 api,until,Service=(helpers[k] for k in ('api','until','Service'))
 sys.path.insert(0,str(ROOT/'client'))

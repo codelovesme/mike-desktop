@@ -395,8 +395,8 @@ Within version 1, new routes and new fields may be added; clients ignore
 unknown fields. Removing or changing the meaning of a route, field, stage
 or error code requires version 2, and a service answers 426 to a version it
 does not speak. The service's Code modules are pinned in
-`service/.code/lock.json` (Code 2.12.1 releases, module ABI 1); the
-launcher accepts only a Code ≥ 2.12.1 and < 2.15.0, named by
+`service/.code/lock.json` (Code 3.0.0 releases, module ABI 2); the
+launcher accepts only a Code ≥ 3.0.0 and < 4.0.0, named by
 `MIKE_SERVICE_CODE_BIN` or installed by CDLVSM, and refuses otherwise.
 
 ## Security notes

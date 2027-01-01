@@ -9,8 +9,8 @@ permissions:
   contents: write
 
 env:
-  CDLVSM_CODE_VERSION: v2.14.5
-  CDLVSM_EUGLENA_VERSION: v0.4.3
+  CDLVSM_CODE_VERSION: v3.0.0
+  CDLVSM_EUGLENA_VERSION: v0.27.0
 
 jobs:
   release:
@@ -31,7 +31,6 @@ jobs:
           set -euo pipefail
           cd service
           cdlvsm euglena install
-          CODE_BIN="$(command -v cdlvsm-code)" sh tests/support/build.sh
           cdlvsm euglena test
           cdlvsm euglena format --check
           cd ..

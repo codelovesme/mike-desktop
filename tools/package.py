@@ -23,13 +23,17 @@ import tarfile
 ROOT = Path(__file__).resolve().parents[1]
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc")
 
-# The Code the service's modules (ABI 1) load in, and the release installed
+# The Code the service's modules (ABI 2) load in, and the release installed
 # for it when no compatible Code is present: the newest one verified, with
 # its published archive digest. CDLVSM installs it beside a newer active
 # Code rather than replacing that (bind=exact; bin/mike-service uses
 # .cdlvsm-deps/code). Keep in step with bin/mike-service's check.
-CODE_REQUIREMENT = (">=2.12.1 <2.15.0 pin=v2.14.5 "
-                    "sha256=f136458b60c8347cacfe15ee5089e74d8080053526d0121e69617ac82dbae723 bind=exact")
+CODE_REQUIREMENT = (">=3.0.0 <4.0.0 pin=v3.0.0 "
+                    "sha256=9895a736ec5f58bceaad6b945994530be6e9e30309c8ebf957956bcb1998a755 bind=exact")
+
+
+# The module ABI of Code 3.0.
+MODULE_ABI = 2
 
 
 def series(version: str) -> str:
@@ -70,12 +74,20 @@ def stage_service(stage: Path, version: str) -> None:
     shutil.copytree(service / "src", staged / "src")
     shutil.copytree(service / "adapters", staged / "adapters", ignore=IGNORE)
     shutil.copytree(service / "root", staged / "root", ignore=IGNORE)
+    # Where every file of the service finds a module it links by name.
+    modules = staged / ".code/modules"
+    modules.mkdir(parents=True)
     locked = json.loads((service / ".code/lock.json").read_text())["modules"]
     for module, pin in locked.items():
         path = service / ".code/modules" / module / pin["version"] / f"{module}-linux-x86_64.so"
         if hashlib.sha256(path.read_bytes()).hexdigest() != pin["sha256"]:
             raise SystemExit(f"{module}: installed module differs from lockfile")
-        shutil.copy2(path, staged / f"{module}.so")
+        shutil.copy2(path, modules / f"{module}.so")
+        # What it takes and answers, which Code 3.0 asks for. An installed
+        # module's is in the lockfile; the package has none, so it goes beside.
+        said = {"name": pin["name"], "version": pin["version"], "abi_version": MODULE_ABI, "platforms": {}}
+        said.update({key: pin[key] for key in ("handlers", "setup", "capabilities") if key in pin})
+        (modules / f"{module}.json").write_text(json.dumps(said, indent=2) + "\n")
     client = stage / "client"
     client.mkdir()
     for name in ("mike_service.py", "service_control.py", "images.py"):

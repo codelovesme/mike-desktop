@@ -2,61 +2,63 @@
 | cannot become an executable or a path. The service calls BeginOpenFile only
 | after the approving client has shown the exact match and it was accepted.
 
-link "support/process_mock.so" as proc
-link "../.code/modules/strings.so" as strs
-link "../src/files.gene.code"
+link "support/process_mock.code" as proc
+link "strings" as strs
+link "arrays" as lists
+link "../src/files.gene.code" as files_gene
+    use proc for proc
 
-emit FindLocalFile { root = "relative", query = "invoice" } to this get relative
+send FindLocalFile { root = "relative", query = "invoice" } to files_gene get relative
 assert relative ∈ FileRefused
-emit FindLocalFile { root = "/tmp/allowed", query = "../secret" } to this get slash
+send FindLocalFile { root = "/tmp/allowed", query = "../secret" } to files_gene get slash
 assert slash ∈ FileRefused
-emit Ran to proc get before
+send Ran to proc get before
 assert before.items = []
 
-emit Say { stdout = "/tmp/allowed/invoice.pdf\n" } to proc
-emit FindLocalFile { root = "/tmp/allowed", query = "invoice" } to this get found
+send Say { stdout = "/tmp/allowed/invoice.pdf\n" } to proc
+send FindLocalFile { root = "/tmp/allowed", query = "invoice" } to files_gene get found
 assert found ∈ FileFound
 assert found.path = "/tmp/allowed/invoice.pdf"
-emit Ran to proc get searched
-emit Length { value = searched.items } to core get one
+send Ran to proc get searched
+send Length { value = searched.items } to lists get one
 assert one.value = 1
 assert searched.items[0].command = "find"
 assert searched.items[0].args = ["-P", "/tmp/allowed", "-maxdepth", "6", "-type", "f", "-iname", "*invoice*", "-print", "-quit"]
 
 | A shell-looking query remains a single inert filename argument.
-emit FindLocalFile { root = "/tmp/allowed", query = "x; touch /tmp/oops" } to this get refused
+send FindLocalFile { root = "/tmp/allowed", query = "x; touch /tmp/oops" } to files_gene get refused
 assert refused ∈ FileRefused
-emit FindLocalFile { root = "/tmp/allowed", query = "\$(touch PWNED)" } to this get no_match
+send FindLocalFile { root = "/tmp/allowed", query = "\$(touch PWNED)" } to files_gene get no_match
 assert no_match ∈ FileRefused
-emit Ran to proc get still_searches
+send Ran to proc get still_searches
 assert still_searches.items[1].command = "find"
 assert still_searches.items[1].args[7] = "*\$(touch PWNED)*"
 
 | The file opener receives exactly the locally found and approved path, as
 | a tracked child so the service keeps answering while the portal waits.
-emit Say { stdout = "/tmp/allowed\n" } to proc
-emit Say { stdout = "/tmp/allowed/invoice.pdf\n" } to proc
-emit BeginOpenFile { path = found.path, root = "/tmp/allowed", id = "open-1", adapters = "/svc/adapters" } to this get opened
+send Say { stdout = "/tmp/allowed\n" } to proc
+send Say { stdout = "/tmp/allowed/invoice.pdf\n" } to proc
+send BeginOpenFile { path = found.path, root = "/tmp/allowed", id = "open-1", adapters = "/svc/adapters" } to files_gene get opened
 assert opened ∈ FileOpening
 assert opened.id = "open-1"
-emit Ran to proc get all
-emit Length { value = all.items } to core get count
+send Ran to proc get all
+send Length { value = all.items } to lists get count
 assert count.value = 5
 assert all.items[4].spawned
 assert all.items[4].command = "/usr/bin/python3"
 assert all.items[4].args = ["/svc/adapters/secure_open.py", "/tmp/allowed", "/tmp/allowed/invoice.pdf"]
 
 | A candidate that resolves outside the chosen folder never reaches opener.
-emit Say { stdout = "/tmp/allowed\n" } to proc
-emit Say { stdout = "/tmp/private/invoice.pdf\n" } to proc
-emit BeginOpenFile { path = found.path, root = "/tmp/allowed", id = "open-2", adapters = "/svc/adapters" } to this get escaped
+send Say { stdout = "/tmp/allowed\n" } to proc
+send Say { stdout = "/tmp/private/invoice.pdf\n" } to proc
+send BeginOpenFile { path = found.path, root = "/tmp/allowed", id = "open-2", adapters = "/svc/adapters" } to files_gene get escaped
 assert escaped ∈ FileRefused
-emit Ran to proc get after_escape
-emit Length { value = after_escape.items } to core get escape_count
+send Ran to proc get after_escape
+send Length { value = after_escape.items } to lists get escape_count
 assert escape_count.value = 7
 
 | Whitespace in a real filename is preserved; only find's final newline goes.
-emit Say { stdout = "/tmp/allowed/trailing space .txt \n" } to proc
-emit FindLocalFile { root = "/tmp/allowed", query = "trailing" } to this get spaced
+send Say { stdout = "/tmp/allowed/trailing space .txt \n" } to proc
+send FindLocalFile { root = "/tmp/allowed", query = "trailing" } to files_gene get spaced
 assert spaced ∈ FileFound
 assert spaced.path = "/tmp/allowed/trailing space .txt "

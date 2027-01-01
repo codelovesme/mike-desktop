@@ -11,6 +11,94 @@
 | before the nucleus, so these bindings exist before StartService runs.
 | files.gene.code holds the stateless file search and scope checks.
 
+link "timer" as clock
+link "http_client" as http
+link "json" as json
+link "arrays" as lists
+link "http_server" as local
+link "process" as proc
+link "strings" as strs
+link "env" as system_env
+link "files.gene.code" as files_gene
+
+type Session = {
+    id ∈ String
+    token ∈ String
+    client ∈ String
+    approvals ∈ Boolean
+    seen ∈ Number
+    generation ∈ Number
+    model ∈ Any
+    thinking ∈ Any
+    mode ∈ Any
+}
+type Report = { state ∈ String, exit_code ∈ Number ∪ Null, stdout ∈ String, stderr ∈ String, outcome ∈ String, detail ∈ String }
+type Work = {
+    id ∈ String
+    kind ∈ String
+    stage ∈ String
+    approval_id ∈ String
+    approver ∈ String
+    argv ∈ Array of String
+    cwd ∈ String
+    goal ∈ String
+    folder ∈ String
+    file ∈ String
+    claimed_at ∈ Number
+    deadline ∈ Number
+    started_at ∈ Number
+    pid ∈ Number
+    process_id ∈ String
+    request_path ∈ String
+    result_path ∈ String
+    stop_requested ∈ Boolean
+    report ∈ Report ∪ Null
+    report_until ∈ Number
+    grant_id ∈ String
+    approval_mode ∈ Any
+    root_token ∈ String
+    timeout ∈ Number
+}
+type Entry = {
+    kind ∈ String
+    text ∈ String
+    id ∈ String
+    argv ∈ Array of String
+    cwd ∈ String
+    state ∈ String
+    exit_code ∈ Number ∪ Null
+    stdout ∈ String
+    stderr ∈ String
+    at ∈ Number ∪ Null
+}
+type Grant = {
+    id ∈ String
+    owner ∈ String
+    device_id ∈ String
+    root ∈ String
+    run ∈ Array of Array of String
+    ask ∈ Array of Array of String
+    created_at ∈ Number
+    expires_at ∈ Number
+    timeout_seconds ∈ Number
+    missing ∈ Array of String
+}
+type Enrollment = {
+    id ∈ String
+    user_code ∈ String
+    account ∈ String
+    name ∈ String
+    secret ∈ String
+    state ∈ String
+    expires_at ∈ Number
+    detail ∈ String
+}
+type Editor = { binding ∈ String, mode ∈ String, workspace ∈ String, context ∈ String }
+type KeptTurn = { turn_id ∈ String, session ∈ String, editor ∈ Editor ∪ Null, pending ∈ Any, nonce ∈ String ∪ Null }
+| What a file beside the pairing keeps of the login, and of a task in hand.
+type SavedLogin = { version ∈ Number, host ∈ String, owner ∈ String, device_id ∈ String, token ∈ String, … }
+type Inflight = { owner ∈ String, device_id ∈ String, id ∈ String, kind ∈ String, stage ∈ String, … }
+
 protocol_version = 1
 | The longest recording /v1/chat/hear takes, as base64 characters: a minute
 | of 16 kHz mono WAV is about 2.6 million (the listener takes 4 MiB).
@@ -31,7 +119,7 @@ spawned = 0
 
 account_email = ""
 account_token = ""
-account_restore = null
+account_restore ∈ SavedLogin ∪ Null = null
 account_retry_at = 0
 account_refresh_at = 0
 device_id = ""
@@ -40,22 +128,22 @@ connection = "signed_out"
 revoked_latch = false
 generation = 1
 ended_reason = ""
-activity = []
-work = null
-decided = []
-recovery = null
+activity ∈ Array of Entry = []
+work ∈ Work ∪ Null = null
+decided ∈ Array of { approval_id ∈ String, decision ∈ String, session ∈ String } = []
+recovery ∈ Inflight ∪ Null = null
 device_refused = false
-sessions = []
-readings = []
-turns = []
+sessions ∈ Array of Session = []
+readings ∈ Array of { id ∈ String, session ∈ String, generation ∈ Number } = []
+turns ∈ Array of KeptTurn = []
 session_serial = 0
 | Headless (ticket 160): a server enrolled with a code the person confirmed
 | elsewhere. It speaks to the gateway with its device credential alone, and
 | runs only what an owner's grant on this machine covers.
 headless = false
-enrollment = null
-grants = []
-seen_tasks = []
+enrollment ∈ Enrollment ∪ Null = null
+grants ∈ Array of Grant = []
+seen_tasks ∈ Array of String = []
 | When the next pulse is due, in the server's seconds. Zero: every tick,
 | which is what an older server (one that does not pace) still gets.
 pulse_due_at = 0
@@ -66,25 +154,23 @@ Capabilities =>
     if not headless, items = ["file_search", "file_open"] + items
     | Root steps only where `mike-service install-root` put mike-root and the
     | server's key in place (both root-owned; this service cannot add them).
-    emit Run { command = "test", args = ["-x", "/usr/local/libexec/mike-root", "-a", "-s", "/etc/mike-root/server.pub"] } to proc get rooted
+    send Run { command = "test", args = ["-x", "/usr/local/libexec/mike-root", "-a", "-s", "/etc/mike-root/server.pub"] } to proc get rooted
     if rooted ∉ Exception and rooted.success, items += ["terminal_root_v1"]
     return DeviceCapabilities { items = items }
 
 | Only the fixed public service or an explicit loopback test host. No task
 | field ever becomes part of a URL.
-AllowedHost { url } =>
+AllowedHost { url ∈ String } =>
     if url = "https://apps.codeloves.me"
         return Allowed { ok = true }
-    if url ∉ String
-        return Allowed { ok = false }
     prefix = url[0, 17)
     if prefix ≠ "http://127.0.0.1:" and prefix ≠ "http://localhost:"
         return Allowed { ok = false }
-    emit Digits { text = url[17, length) } to this get port
+    send Digits { text = url[17, length) } to this get port
     return Allowed { ok = port.ok }
 
-Digits { text } =>
-    emit Length { value = text } to core get size
+Digits { text ∈ String } =>
+    send Length { value = text } to strs get size
     if size.value < 1 or size.value > 5
         return DigitsResult { ok = false }
     allowed = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
@@ -101,51 +187,51 @@ Digits { text } =>
         i += 1
     return DigitsResult { ok = true }
 
-OptionalSetting { name } =>
-    emit Get { name = name, default = "" } to system_env get got
+OptionalSetting { name ∈ String } =>
+    send Get { name = name, default = "" } to system_env get got
     if got ∈ Exception or got.value ∉ String
         return Setting { value = "" }
     return Setting { value = got.value }
 
 Configure =>
-    emit OptionalSetting { name = "HOME" } to this get home
+    send OptionalSetting { name = "HOME" } to this get home
     if home.value = ""
         return NotConfigured { reason = "HOME is not set" }
-    emit OptionalSetting { name = "MIKE_SERVICE_HOST_URL" } to this get chosen_host
+    send OptionalSetting { name = "MIKE_SERVICE_HOST_URL" } to this get chosen_host
     if chosen_host.value ≠ ""
-        emit AllowedHost { url = chosen_host.value } to this get allowed
+        send AllowedHost { url = chosen_host.value } to this get allowed
         if not allowed.ok
             return NotConfigured { reason = "MIKE_SERVICE_HOST_URL must be https://apps.codeloves.me or http://127.0.0.1:<port>" }
         host_url = chosen_host.value
     state_dir = home.value + "/.local/state/mike-service"
-    emit OptionalSetting { name = "MIKE_SERVICE_STATE_DIR" } to this get chosen_state
+    send OptionalSetting { name = "MIKE_SERVICE_STATE_DIR" } to this get chosen_state
     if chosen_state.value ≠ "", state_dir = chosen_state.value
     runtime_dir = state_dir + "/run"
     | Mike Desktop up to 0.4 kept its pairing here; it is read, never changed.
     legacy_dir = home.value + "/.local/state/mike-desktop"
-    emit OptionalSetting { name = "MIKE_SERVICE_LEGACY_STATE_DIR" } to this get chosen_legacy
+    send OptionalSetting { name = "MIKE_SERVICE_LEGACY_STATE_DIR" } to this get chosen_legacy
     if chosen_legacy.value ≠ "", legacy_dir = chosen_legacy.value
-    emit OptionalSetting { name = "XDG_RUNTIME_DIR" } to this get xdg
+    send OptionalSetting { name = "XDG_RUNTIME_DIR" } to this get xdg
     if xdg.value ≠ "", runtime_dir = xdg.value + "/mike-service"
-    emit OptionalSetting { name = "MIKE_SERVICE_RUNTIME_DIR" } to this get chosen_runtime
+    send OptionalSetting { name = "MIKE_SERVICE_RUNTIME_DIR" } to this get chosen_runtime
     if chosen_runtime.value ≠ "", runtime_dir = chosen_runtime.value
-    emit PrivateDirectory { path = state_dir } to this get state_private
+    send PrivateDirectory { path = state_dir } to this get state_private
     if state_private ∉ PrivateReady
         return NotConfigured { reason = "the state directory " + state_private.reason + ": " + state_dir }
-    emit PrivateDirectory { path = runtime_dir } to this get runtime_private
+    send PrivateDirectory { path = runtime_dir } to this get runtime_private
     if runtime_private ∉ PrivateReady
         return NotConfigured { reason = "the runtime directory " + runtime_private.reason + ": " + runtime_dir }
-    emit Run { command = "pwd" } to proc get here
+    send Run { command = "pwd" } to proc get here
     if here ∈ Exception or not here.success
         return NotConfigured { reason = "the working directory is unknown" }
-    emit Trim { value = here.stdout } to strs get folder
+    send Trim { value = here.stdout } to strs get folder
     adapters_dir = folder.value + "/adapters"
     | The shell's parent is this Code process: its pid ties the instance lock
     | to this process's lifetime.
-    emit Run { command = "sh", args = ["-c", "echo \$PPID"] } to proc get parent
+    send Run { command = "sh", args = ["-c", "echo \$PPID"] } to proc get parent
     if parent ∈ Exception or not parent.success
         return NotConfigured { reason = "could not identify this process" }
-    emit Trim { value = parent.stdout } to strs get pid
+    send Trim { value = parent.stdout } to strs get pid
     own_pid = pid.value
     return Configured
 
@@ -155,24 +241,24 @@ Configure =>
 | user's directory or a group/world-accessible one is refused unchanged. A
 | missing one is created 0700 (parents with the umask) and checked again,
 | which also catches a symlink planted between the two looks.
-PrivateDirectory { path } =>
-    if path ∉ String or path = "" or path[0, 1) ≠ "/"
+PrivateDirectory { path ∈ String } =>
+    if path = "" or path[0, 1) ≠ "/"
         return NotPrivate { reason = "not an absolute path" }
-    emit Run { command = "id", args = ["-u"] } to proc get uid
+    send Run { command = "id", args = ["-u"] } to proc get uid
     if uid ∈ Exception or not uid.success
         return NotPrivate { reason = "unknown user" }
-    emit Trim { value = uid.stdout } to strs get me
+    send Trim { value = uid.stdout } to strs get me
     user_id = me.value
     expected = "directory:" + me.value + ":700\n"
-    emit Run { command = "stat", args = ["-c", "%F:%u:%a", "--", path] } to proc get before
+    send Run { command = "stat", args = ["-c", "%F:%u:%a", "--", path] } to proc get before
     if before ∉ Exception and before.success
         if before.stdout ≠ expected
             return NotPrivate { reason = "exists but is not a private directory of this user" }
         return PrivateReady
-    emit Run { command = "mkdir", args = ["-p", "-m", "700", "--", path] } to proc get made
+    send Run { command = "mkdir", args = ["-p", "-m", "700", "--", path] } to proc get made
     if made ∈ Exception or not made.success
         return NotPrivate { reason = "could not be created" }
-    emit Run { command = "stat", args = ["-c", "%F:%u:%a", "--", path] } to proc get after
+    send Run { command = "stat", args = ["-c", "%F:%u:%a", "--", path] } to proc get after
     if after ∈ Exception or not after.success or after.stdout ≠ expected
         return NotPrivate { reason = "is not a private directory of this user" }
     return PrivateReady
@@ -185,18 +271,18 @@ AcquireInstance =>
     attempt = 0
     loop
         attempt += 1
-        emit Spawn { id = "instance-lock-" + attempt, command = "flock", args = ["-n", "-E", "75", lock, "tail", "--pid=" + own_pid, "-f", "/dev/null"] } to proc get holder
+        send Spawn { id = "instance-lock-" + attempt, command = "flock", args = ["-n", "-E", "75", lock, "tail", "--pid=" + own_pid, "-f", "/dev/null"] } to proc get holder
         if holder ∈ Exception
             return InstanceRefused { reason = "flock and tail are needed to lock the service instance" }
-        emit Run { command = "sleep", args = ["0.3"] } to proc
-        emit Status { id = holder.id } to proc get held
+        send Run { command = "sleep", args = ["0.3"] } to proc
+        send Status { id = holder.id } to proc get held
         if held ∈ StatusResult and held.alive
             return InstanceOwned
         if held ∉ StatusResult or held.code ≠ 75
             return InstanceRefused { reason = "could not lock " + lock }
         if attempt ≥ 6
             break
-        emit Run { command = "sleep", args = ["0.5"] } to proc
+        send Run { command = "sleep", args = ["0.5"] } to proc
     return InstanceRefused { reason = "another Mike service is already running for this user (" + runtime_dir + ")" }
 
 | One line to the service's standard output, which systemd keeps in the
@@ -206,163 +292,166 @@ AcquireInstance =>
 | has already exited. A fatal notice waits for that second, because the
 | program (and the unit with it) ends right after. Never pass a token, a
 | credential or command output here.
-Notice { text, fatal } =>
+Notice { text ∈ String, fatal ∈ Boolean ∪ Null } =>
+    | Looked at so that it is reaped; one that is gone already is no matter.
     if notices > 0
-        emit Status { id = "notice-" + notices } to proc
+        send Status { id = "notice-" + notices } to proc get before
+        if before ∈ Exception, notices = 0
     notices += 1
-    emit Spawn { id = "notice-" + notices, command = "sh", args = ["-c", "printf 'mike-service: %s\\n' \"\$0\"; exec sleep 1", text] } to proc get shown
+    send Spawn { id = "notice-" + notices, command = "sh", args = ["-c", "printf 'mike-service: %s\\n' \"\$0\"; exec sleep 1", text] } to proc get shown
     if shown ∉ Exception and fatal = true
-        emit Wait { id = shown.id } to proc
+        send Wait { id = shown.id } to proc
     return Noticed
 
 RandomToken =>
-    emit Run { command = "cat", args = ["/proc/sys/kernel/random/uuid", "/proc/sys/kernel/random/uuid"] } to proc get read
+    send Run { command = "cat", args = ["/proc/sys/kernel/random/uuid", "/proc/sys/kernel/random/uuid"] } to proc get read
     if read ∈ Exception or not read.success
         return NoToken
-    emit Split { value = read.stdout, separator = "-" } to strs get groups
+    send Split { value = read.stdout, separator = "-" } to strs get groups
     joined = ""
     loop part over groups.value
         joined += part
-    emit Split { value = joined, separator = "\n" } to strs get lines
+    send Split { value = joined, separator = "\n" } to strs get lines
     value = ""
     loop part over lines.value
         value += part
-    emit Length { value = value } to core get size
+    send Length { value = value } to strs get size
     if size.value ≠ 64
         return NoToken
     return Token { value = value }
 
 | Written as 0600 beside the target and renamed over it, so a reader never
 | sees half a key. No shell interprets the path or the content.
-WritePrivate { path, text } =>
-    emit Run { command = "install", args = ["-m", "600", "/dev/stdin", path + ".new"], stdin = text } to proc get wrote
+WritePrivate { path ∈ String, text ∈ String } =>
+    send Run { command = "install", args = ["-m", "600", "/dev/stdin", path + ".new"], stdin = text } to proc get wrote
     if wrote ∈ Exception or not wrote.success
         return NotWritten
-    emit Run { command = "mv", args = ["-f", "-T", "--", path + ".new", path] } to proc get moved
+    send Run { command = "mv", args = ["-f", "-T", "--", path + ".new", path] } to proc get moved
     if moved ∈ Exception or not moved.success
         return NotWritten
     return Written
 
-ReadPrivate { path } =>
-    emit Run { command = "cat", args = ["--", path] } to proc get read
+ReadPrivate { path ∈ String } =>
+    send Run { command = "cat", args = ["--", path] } to proc get read
     if read ∈ Exception or not read.success
         return NothingRead
     return ReadText { text = read.stdout }
 
 StartService =>
-    emit Configure to this get configured
+    send Configure to this get configured
     if configured ∉ Configured
-        emit Notice { fatal = true, text = "not started: " + configured.reason } to this
+        send Notice { fatal = true, text = "not started: " + configured.reason } to this
         return configured
-    emit AcquireInstance to this get owned
+    send AcquireInstance to this get owned
     if owned ∉ InstanceOwned
-        emit Notice { fatal = true, text = "not started: " + owned.reason } to this
+        send Notice { fatal = true, text = "not started: " + owned.reason } to this
         return owned
-    emit RandomToken to this get key
+    send RandomToken to this get key
     if key ∉ Token
-        emit Notice { fatal = true, text = "not started: no random source for the client key" } to this
+        send Notice { fatal = true, text = "not started: no random source for the client key" } to this
         return NotConfigured { reason = "no random source" }
     client_key = key.value
-    emit Config { host = "127.0.0.1", port = 0, max_body_bytes = 8388608, response_timeout_seconds = 40 } to local get set
+    send Config { host = "127.0.0.1", port = 0, max_body_bytes = 8388608, response_timeout_seconds = 40 } to local get set
     if set ∈ Exception or not set.ok
-        emit Notice { fatal = true, text = "not started: the local listener could not be configured" } to this
+        send Notice { fatal = true, text = "not started: the local listener could not be configured" } to this
         return NotConfigured { reason = "listener" }
-    emit WritePrivate { path = runtime_dir + "/client.key", text = client_key } to this get wrote_key
+    send WritePrivate { path = runtime_dir + "/client.key", text = client_key } to this get wrote_key
     if wrote_key ∉ Written
-        emit Notice { fatal = true, text = "not started: could not write the client key" } to this
+        send Notice { fatal = true, text = "not started: could not write the client key" } to this
         return NotConfigured { reason = "client key" }
-    emit Listen {} to local get listening
+    send Listen {} to local get listening
     if listening ∈ Exception or not listening.ok
-        emit Notice { fatal = true, text = "not started: could not listen on loopback" } to this
+        send Notice { fatal = true, text = "not started: could not listen on loopback" } to this
         return NotConfigured { reason = "listen" }
     listen_port = listening.port
     endpoint = { protocol = protocol_version, port = listen_port, pid = own_pid, service = service_version }
-    emit Stringify { value = endpoint } to json get endpoint_text
-    emit WritePrivate { path = runtime_dir + "/endpoint", text = endpoint_text.value } to this get wrote_endpoint
+    send Stringify { value = endpoint } to json get endpoint_text
+    send WritePrivate { path = runtime_dir + "/endpoint", text = endpoint_text.value } to this get wrote_endpoint
     if wrote_endpoint ∉ Written
-        emit Stop {} to local
-        emit Notice { fatal = true, text = "not started: could not publish the endpoint" } to this
+        send Stop {} to local
+        send Notice { fatal = true, text = "not started: could not publish the endpoint" } to this
         return NotConfigured { reason = "endpoint" }
-    emit LoadRecovery to this
-    emit ReadPrivate { path = state_dir + "/revoked" } to this get was_revoked
+    send LoadRecovery to this
+    send ReadPrivate { path = state_dir + "/revoked" } to this get was_revoked
     if was_revoked ∈ ReadText
         revoked_latch = true
         connection = "revoked"
-        emit ForgetAccountSession to this
+        send ForgetAccountSession to this
     if not revoked_latch
-        emit LoadHeadless to this
-        emit LoadAccountSession to this
+        send LoadHeadless to this
+        send LoadAccountSession to this
     running = true
-    emit Notice { text = "ready for local clients on 127.0.0.1:" + listen_port + " (protocol " + protocol_version + ", host " + host_url + ")" } to this
+    send Notice { text = "ready for local clients on 127.0.0.1:" + listen_port + " (protocol " + protocol_version + ", host " + host_url + ")" } to this
     return ServiceStarted
 
 | ---- Mike Interface: the existing authenticated outward gateway ----
 
-ApiCall { app, particle } =>
-    emit ApiCallWaiting { app = app, particle = particle, seconds = 12 } to this get answer
+ApiCall { app ∈ String, particle ∈ Object } =>
+    send ApiCallWaiting { app = app, particle = particle, seconds = 12 } to this get answer
     return answer
 
 | The same, waiting up to `seconds` for the answer (a recording to hear
 | takes longer than a question to start).
-ApiCallWaiting { app, particle, seconds } =>
+ApiCallWaiting { app ∈ String, particle ∈ Object, seconds ∈ Number } =>
     if app ≠ "auth" and app ≠ "mike" and app ≠ "mike-interface"
         return ApiUnavailable
-    emit Post { url = host_url + "/api/" + app, body = "$particle", content_type = "application/json", timeout_seconds = seconds } to http get response
-    if response ∈ Exception or not response.ok or response.status ≠ 200
+    send Post { url = host_url + "/api/" + app, body = "$particle", content_type = "application/json", timeout_seconds = seconds } to http get response
+    if response ∈ Exception or response.ok ≠ true or response.status ≠ 200
         return ApiUnavailable
-    emit Parse { text = response.body } to json get parsed
+    send Parse { text = response.body } to json get parsed
     if parsed ∈ Exception or parsed.value ∉ Object or parsed.value._class ∉ String
         return ApiUnavailable
     return parsed.value
 
-Gateway { particle } =>
+Gateway { particle ∈ Object } =>
     if headless and credential ≠ ""
-        emit ApiCall { app = "mike-interface", particle = Open { particle = particle } } to this get device_answer
+        send ApiCall { app = "mike-interface", particle = Open { particle = particle } } to this get device_answer
         return device_answer
     if account_token = ""
         return ApiUnavailable
-    emit ApiCall { app = "mike-interface", particle = Impulse { token = account_token, particle = particle } } to this get answer
+    send ApiCall { app = "mike-interface", particle = Impulse { token = account_token, particle = particle } } to this get answer
     return answer
 
-AccountFor { token } =>
-    emit ApiCall { app = "auth", particle = Impulse { token = token, particle = Me } } to this get account
+AccountFor { token ∈ String } =>
+    send ApiCall { app = "auth", particle = Impulse { token = token, particle = Me } } to this get account
     if account ∉ Account or account.active ≠ true or account.verified ≠ true or account.email ∉ String
         return NoAccount
     return account
 
 | ---- One persisted account for every local UI, independent of windows ----
 
-AccountStore { action, value } =>
+AccountStore { action ∈ String, value ∈ Any } =>
     input = ""
     if action = "write"
-        emit Stringify { value = value } to json get encoded
+        send Stringify { value = value } to json get encoded
         input = encoded.value
-    emit Run { command = "/usr/bin/python3", args = [adapters_dir + "/account_session.py", action, state_dir], stdin = input } to proc get stored
+    send Run { command = "/usr/bin/python3", args = [adapters_dir + "/account_session.py", action, state_dir], stdin = input } to proc get stored
     if stored ∈ Exception or not stored.success, return SessionStoreFailed
     if action ≠ "read", return SessionStored
-    emit Parse { text = stored.stdout } to json get parsed
+    send Parse { text = stored.stdout } to json get parsed
     if parsed ∈ Exception or parsed.value ∉ Object, return SessionStoreFailed
     return SessionRecord { value = parsed.value }
 
 SaveAccountSession =>
     if account_token = "" or account_email = "" or credential = "", return SessionStoreFailed
-    emit AccountStore { action = "write", value = { version = 1, host = host_url, owner = account_email, device_id = device_id, token = account_token } } to this get saved
+    send AccountStore { action = "write", value = { version = 1, host = host_url, owner = account_email, device_id = device_id, token = account_token } } to this get saved
     return saved
 
 ForgetAccountSession =>
     account_restore = null
     account_retry_at = 0
     account_refresh_at = 0
-    emit AccountStore { action = "remove", value = null } to this get removed
+    send AccountStore { action = "remove", value = null } to this get removed
     return removed
 
 LoadAccountSession =>
-    emit AccountStore { action = "read", value = null } to this get loaded
+    send AccountStore { action = "read", value = null } to this get loaded
     if loaded ∉ SessionRecord, return NoSavedSession
     saved = loaded.value
-    if saved.version ≠ 1 or saved.host ≠ host_url or saved.owner ∉ String or saved.token ∉ String or saved.token = ""
+    if saved ∉ SavedLogin, return NoSavedSession
+    if saved.version ≠ 1 or saved.host ≠ host_url or saved.token = ""
         return NoSavedSession
-    emit LoadIdentity { owner = saved.owner } to this get identity
+    send LoadIdentity { owner = saved.owner } to this get identity
     if identity ∉ SavedIdentity or identity.device_id ≠ saved.device_id
         return NoSavedSession
     if headless and account_email ≠ saved.owner, return NoSavedSession
@@ -371,83 +460,83 @@ LoadAccountSession =>
     connection = "restoring"
     return SessionQueued
 
-MaintainAccount { now } =>
+MaintainAccount { now ∈ Number } =>
     if account_restore ≠ null
         if now < account_retry_at, return SessionWaiting
         account_retry_at = now + 30
         saved = account_restore
-        emit ApiCall { app = "auth", particle = Impulse { token = saved.token, particle = Me } } to this get checked
+        send ApiCall { app = "auth", particle = Impulse { token = saved.token, particle = Me } } to this get checked
         if checked ∈ ApiUnavailable or checked ∈ Unavailable, return SessionWaiting
         if checked ∉ Account or checked.email ≠ saved.owner or checked.active ≠ true or checked.verified ≠ true
-            emit ExpireAccount to this
+            send ExpireAccount to this
             return SessionRefused
-        emit LoadIdentity { owner = saved.owner } to this get identity
+        send LoadIdentity { owner = saved.owner } to this get identity
         if identity ∉ SavedIdentity or identity.device_id ≠ saved.device_id
-            emit ExpireAccount to this
+            send ExpireAccount to this
             return SessionRefused
         account_email = saved.owner
         account_token = saved.token
         device_id = identity.device_id
         credential = identity.credential
-        emit LoadDeviceLedger to this
+        send LoadDeviceLedger to this
         account_restore = null
         account_refresh_at = now
         connection = "offline"
-        emit Notice { text = "restored the saved account; reconnecting this device without a UI" } to this
+        send Notice { text = "restored the saved account; reconnecting this device without a UI" } to this
     if account_token = "" or now < account_refresh_at, return SessionMaintained
     account_refresh_at = now + 60
-    emit ApiCall { app = "auth", particle = Impulse { token = account_token, particle = RefreshToken } } to this get refreshed
+    send ApiCall { app = "auth", particle = Impulse { token = account_token, particle = RefreshToken } } to this get refreshed
     if refreshed ∈ ApiUnavailable or refreshed ∈ Unavailable, return SessionWaiting
     if refreshed ∉ SignedIn or refreshed.email ≠ account_email or refreshed.verified ≠ true or refreshed.token ∉ String or refreshed.token = ""
-        emit ExpireAccount to this
+        send ExpireAccount to this
         return SessionRefused
     account_token = refreshed.token
-    emit SaveAccountSession to this get saved
+    send SaveAccountSession to this get saved
     if saved ∈ SessionStored, account_refresh_at = now + 3600
     return SessionMaintained
 
 ExpireAccount =>
-    emit EndGeneration { reason = "session_expired", detail = "the account session needs a fresh sign-in", can_report = false } to this
-    emit ClearAccount to this
+    send EndGeneration { reason = "session_expired", detail = "the account session needs a fresh sign-in", can_report = false } to this
+    send ClearAccount to this
     connection = "session_expired"
-    emit Notice { text = "account session refused; sign in again to resume chat" } to this
+    send Notice { text = "account session refused; sign in again to resume chat" } to this
     return SessionExpired
 
 | Desktop's embedded authenticated web page needs an explicit handoff; normal
 | state/attach and CLI responses still never contain the account token.
-DesktopAccountSession { session, request } =>
+DesktopAccountSession { session ∈ Session, request ∈ Object } =>
     if session.client ≠ "desktop" or not session.approvals or request.host ≠ host_url
-        emit Fail { status = 403, error = "desktop_required", message = "this handoff belongs to the local Desktop and its configured host" } to this get denied
+        send Fail { status = 403, error = "desktop_required", message = "this handoff belongs to the local Desktop and its configured host" } to this get denied
         return denied
     if account_token = "" or account_restore ≠ null
-        emit Fail { status = 409, error = "signed_out", message = "sign in to this service first" } to this get missing
+        send Fail { status = 409, error = "signed_out", message = "sign in to this service first" } to this get missing
         return missing
     return Answer { status = 200, value = { token = account_token, account = account_email, host = host_url } }
 
 | ---- The pairing, kept private to this service ----
 
-LoadIdentity { owner } =>
-    emit ReadPrivate { path = state_dir + "/owner" } to this get saved_owner
+LoadIdentity { owner ∈ String } =>
+    send ReadPrivate { path = state_dir + "/owner" } to this get saved_owner
     if saved_owner ∉ ReadText or saved_owner.text ≠ owner
         return NoIdentity
-    emit ReadPrivate { path = state_dir + "/device_id" } to this get saved_id
-    emit ReadPrivate { path = state_dir + "/credential" } to this get saved_secret
+    send ReadPrivate { path = state_dir + "/device_id" } to this get saved_id
+    send ReadPrivate { path = state_dir + "/credential" } to this get saved_secret
     if saved_id ∉ ReadText or saved_secret ∉ ReadText or saved_id.text = "" or saved_secret.text = ""
         return NoIdentity
     return SavedIdentity { device_id = saved_id.text, credential = saved_secret.text }
 
-SaveIdentity { owner, id, secret } =>
-    emit Run { command = "rm", args = ["-f", "--", state_dir + "/mode"] } to proc
-    emit WritePrivate { path = state_dir + "/owner", text = owner } to this get one
-    emit WritePrivate { path = state_dir + "/device_id", text = id } to this get two
-    emit WritePrivate { path = state_dir + "/credential", text = secret } to this get three
+SaveIdentity { owner ∈ String, id ∈ String, secret ∈ String } =>
+    send Run { command = "rm", args = ["-f", "--", state_dir + "/mode"] } to proc
+    send WritePrivate { path = state_dir + "/owner", text = owner } to this get one
+    send WritePrivate { path = state_dir + "/device_id", text = id } to this get two
+    send WritePrivate { path = state_dir + "/credential", text = secret } to this get three
     if one ∉ Written or two ∉ Written or three ∉ Written
         return NotWritten
     return Written
 
 | Grants and delivered-task ids belong to one device: they go with it.
 ForgetIdentity =>
-    emit Run { command = "rm", args = ["-f", "--", state_dir + "/owner", state_dir + "/device_id", state_dir + "/credential", state_dir + "/mode", state_dir + "/grants", state_dir + "/seen"] } to proc
+    send Run { command = "rm", args = ["-f", "--", state_dir + "/owner", state_dir + "/device_id", state_dir + "/credential", state_dir + "/mode", state_dir + "/grants", state_dir + "/seen"] } to proc
     grants = []
     seen_tasks = []
     headless = false
@@ -462,118 +551,119 @@ ForgetIdentity =>
 | file (inspected without following or changing anything). It is copied,
 | never moved: the old files stay for rollback. The decision is recorded
 | once; a revocation retires it, so it can never come back.
-StatLine { path } =>
-    emit Run { command = "stat", args = ["-c", "%F:%u:%a", "--", path] } to proc get seen
+StatLine { path ∈ String } =>
+    send Run { command = "stat", args = ["-c", "%F:%u:%a", "--", path] } to proc get seen
     if seen ∈ Exception or not seen.success
         return StatSeen { line = "" }
     return StatSeen { line = seen.stdout }
 
-LegacyIdentity { owner } =>
+LegacyIdentity { owner ∈ String } =>
     if legacy_dir = "" or legacy_dir[0, 1) ≠ "/" or user_id = ""
         return NoLegacy { reason = "no legacy store" }
-    emit ReadPrivate { path = state_dir + "/legacy-migrated" } to this get decided_before
+    send ReadPrivate { path = state_dir + "/legacy-migrated" } to this get decided_before
     if decided_before ∈ ReadText
         return NoLegacy { reason = "already decided" }
-    emit StatLine { path = state_dir + "/owner" } to this get current
+    send StatLine { path = state_dir + "/owner" } to this get current
     if current.line ≠ ""
         return NoLegacy { reason = "this service already holds an identity" }
-    emit StatLine { path = legacy_dir } to this get folder
+    send StatLine { path = legacy_dir } to this get folder
     if folder.line ≠ "directory:" + user_id + ":700\n"
         return NoLegacy { reason = "the legacy directory is not private" }
     loop name over ["owner", "device_id", "credential"]
-        emit StatLine { path = legacy_dir + "/" + name } to this get file
+        send StatLine { path = legacy_dir + "/" + name } to this get file
         if file.line ≠ "regular file:" + user_id + ":600\n"
             return NoLegacy { reason = "a legacy file is not a private regular file" }
-    emit ReadPrivate { path = legacy_dir + "/owner" } to this get saved_owner
-    emit ReadPrivate { path = legacy_dir + "/device_id" } to this get saved_id
-    emit ReadPrivate { path = legacy_dir + "/credential" } to this get saved_secret
+    send ReadPrivate { path = legacy_dir + "/owner" } to this get saved_owner
+    send ReadPrivate { path = legacy_dir + "/device_id" } to this get saved_id
+    send ReadPrivate { path = legacy_dir + "/credential" } to this get saved_secret
     if saved_owner ∉ ReadText or saved_id ∉ ReadText or saved_secret ∉ ReadText
         return NoLegacy { reason = "unreadable" }
     if saved_owner.text ≠ owner
         return NoLegacy { reason = "another owner" }
-    emit Length { value = saved_id.text } to core get id_size
-    emit Length { value = saved_secret.text } to core get secret_size
-    emit Split { value = saved_id.text + saved_secret.text, separator = "\n" } to strs get lines
-    emit Length { value = lines.value } to core get line_count
+    send Length { value = saved_id.text } to strs get id_size
+    send Length { value = saved_secret.text } to strs get secret_size
+    send Split { value = saved_id.text + saved_secret.text, separator = "\n" } to strs get lines
+    send Length { value = lines.value } to lists get line_count
     if id_size.value < 1 or id_size.value > 200 or secret_size.value < 1 or secret_size.value > 512 or line_count.value ≠ 1
         return NoLegacy { reason = "malformed" }
     return LegacyFound { device_id = saved_id.text, credential = saved_secret.text }
 
-MarkLegacy { outcome, id } =>
-    emit Timestamp to core get now
-    emit Stringify { value = { outcome = outcome, device_id = id, at = now.value } } to json get text
-    emit WritePrivate { path = state_dir + "/legacy-migrated", text = text.value } to this get wrote
+MarkLegacy { outcome ∈ String, id ∈ String } =>
+    send Timestamp to core get now
+    send Stringify { value = { outcome = outcome, device_id = id, at = now.value } } to json get text
+    send WritePrivate { path = state_dir + "/legacy-migrated", text = text.value } to this get wrote
     return wrote
 
 | A revocation is remembered across restarts: until someone explicitly
 | connects again, neither an automatic sign-in nor the legacy pairing may
 | bring this computer back.
 RememberRevocation =>
-    emit MarkLegacy { outcome = "retired", id = "" } to this
-    emit WritePrivate { path = state_dir + "/revoked", text = "revoked" } to this
+    send MarkLegacy { outcome = "retired", id = "" } to this
+    send WritePrivate { path = state_dir + "/revoked", text = "revoked" } to this
     revoked_latch = true
     return Remembered
 
 | Reuse this account's saved pairing (or Mike Desktop's, once); pair afresh
 | only when there is none or the gateway refuses it. An unreachable gateway
 | is offline, not a reason to create a second device.
-ConnectAccount { token, email } =>
+ConnectAccount { token ∈ String, email ∈ String } =>
     account_token = token
     account_email = email
-    emit Capabilities to this get offered
-    emit LoadIdentity { owner = email } to this get saved
+    send Capabilities to this get offered
+    send LoadIdentity { owner = email } to this get saved
     if saved ∈ SavedIdentity
-        emit Gateway { particle = Heartbeat { device_id = saved.device_id, credential = saved.credential, capabilities = offered.items } } to this get reused
+        send Gateway { particle = Heartbeat { device_id = saved.device_id, credential = saved.credential, capabilities = offered.items } } to this get reused
         if reused ∉ Forbidden
             device_id = saved.device_id
             credential = saved.credential
             connection = "offline"
             if reused ∈ DeviceOnline, connection = "connected"
-            emit Notice { text = "connected with this computer's saved pairing" } to this
+            send Notice { text = "connected with this computer's saved pairing" } to this
             return Connected
-        emit ForgetIdentity to this
+        send ForgetIdentity to this
     if saved ∉ SavedIdentity
-        emit LegacyIdentity { owner = email } to this get legacy
+        send LegacyIdentity { owner = email } to this get legacy
         if legacy ∈ LegacyFound
-            emit Gateway { particle = Heartbeat { device_id = legacy.device_id, credential = legacy.credential, capabilities = offered.items } } to this get carried
+            send Gateway { particle = Heartbeat { device_id = legacy.device_id, credential = legacy.credential, capabilities = offered.items } } to this get carried
             if carried ∈ Forbidden
-                emit MarkLegacy { outcome = "refused", id = legacy.device_id } to this
-                emit Notice { text = "the gateway refused Mike Desktop's old pairing; pairing this computer anew" } to this
+                send MarkLegacy { outcome = "refused", id = legacy.device_id } to this
+                send Notice { text = "the gateway refused Mike Desktop's old pairing; pairing this computer anew" } to this
             if carried ∉ Forbidden
-                emit SaveIdentity { owner = email, id = legacy.device_id, secret = legacy.credential } to this get adopted
+                send SaveIdentity { owner = email, id = legacy.device_id, secret = legacy.credential } to this get adopted
                 if adopted ∈ Written
-                    emit MarkLegacy { outcome = "adopted", id = legacy.device_id } to this
+                    send MarkLegacy { outcome = "adopted", id = legacy.device_id } to this
                 device_id = legacy.device_id
                 credential = legacy.credential
                 connection = "offline"
                 if carried ∈ DeviceOnline, connection = "connected"
-                emit Notice { text = "reusing Mike Desktop's pairing for this computer; its old files are kept for rollback" } to this
+                send Notice { text = "reusing Mike Desktop's pairing for this computer; its old files are kept for rollback" } to this
                 return Connected
-    emit Run { command = "uname", args = ["-n"] } to proc get machine
+    host_name = ""
+    send Run { command = "uname", args = ["-n"] } to proc get machine
+    if machine ∉ Exception and machine.success, host_name = machine.stdout
+    send Trim { value = host_name } to strs get trimmed_name
     name = "Mike on this computer"
-    if machine ∉ Exception and machine.success
-        emit Trim { value = machine.stdout } to strs get host_name
-        if host_name.value ≠ "", name = "Mike on " + host_name.value
-    emit Gateway { particle = PairDevice { name = name, platform = "linux" } } to this get paired
+    if trimmed_name.value ≠ "", name = "Mike on " + trimmed_name.value
+    send Gateway { particle = PairDevice { name = name, platform = "linux" } } to this get paired
     if paired ∉ DevicePaired
         account_token = ""
         account_email = ""
         connection = "gateway_unavailable"
         return NotConnected
-    device_id = paired.device_id
-    credential = paired.credential
-    emit SaveIdentity { owner = email, id = device_id, secret = credential } to this get stored
-    emit Gateway { particle = SetDefaultDevice { device_id = device_id } } to this
-    emit Gateway { particle = Heartbeat { device_id = device_id, credential = credential, capabilities = offered.items } } to this get first
+    device_id = paired.device_id as String
+    credential = paired.credential as String
+    send SaveIdentity { owner = email, id = device_id, secret = credential } to this get stored
+    send Gateway { particle = SetDefaultDevice { device_id = device_id } } to this
+    send Gateway { particle = Heartbeat { device_id = device_id, credential = credential, capabilities = offered.items } } to this get first
     connection = "offline"
     if first ∈ DeviceOnline, connection = "connected"
     if stored ∉ Written
-        emit Note { text = "Paired, but the pairing could not be saved privately; this computer will pair again after a restart." } to this
-    emit Notice { text = "paired this computer as a new device" } to this
+        send Note { text = "Paired, but the pairing could not be saved privately; this computer will pair again after a restart." } to this
+    send Notice { text = "paired this computer as a new device" } to this
     return Connected
 
 ClearAccount =>
-    emit ForgetAccountSession to this
+    send ForgetAccountSession to this
     account_token = ""
     if headless
         return Cleared
@@ -589,127 +679,137 @@ ClearAccount =>
 | first; activity and decisions are dropped; every attached session becomes
 | stale and must attach again, so no client shows the previous owner's
 | results.
-EndGeneration { reason, detail, can_report } =>
-    emit AbandonWork { detail = detail, can_report = can_report } to this
+EndGeneration { reason ∈ String, detail ∈ String, can_report ∈ Boolean } =>
+    send AbandonWork { detail = detail, can_report = can_report } to this
     generation += 1
     readings = []
     ended_reason = reason
     activity = []
     decided = []
-    emit ForgetTurns to this
+    send ForgetTurns to this
     return GenerationEnded
 
-LoseDevice { detail } =>
-    emit EndGeneration { reason = "device_revoked", detail = detail, can_report = false } to this
-    emit ForgetIdentity to this
+LoseDevice { detail ∈ String } =>
+    send EndGeneration { reason = "device_revoked", detail = detail, can_report = false } to this
+    send ForgetIdentity to this
     account_email = ""
-    emit ClearInflight to this
+    send ClearInflight to this
     recovery = null
-    emit ClearAccount to this
+    send ClearAccount to this
     connection = "revoked"
-    emit RememberRevocation to this
-    emit Notice { text = "device access revoked; local work stopped and the pairing was forgotten" } to this
+    send RememberRevocation to this
+    send Notice { text = "device access revoked; local work stopped and the pairing was forgotten" } to this
     return DeviceLost
 
 | ---- The heartbeat: presence, recovery, and claiming the next task ----
 
 ServiceTick =>
-    emit Timestamp to core get now
-    emit ExpireSessions { now = now.value } to this
-    emit MaintainAccount { now = now.value } to this
+    send Timestamp to core get now
+    send ExpireSessions { now = now.value } to this
+    send MaintainAccount { now = now.value } to this
     if credential ≠ "" and (account_token ≠ "" or headless) and now.value ≥ pulse_due_at
-        emit Pulse to this
+        send Pulse to this
     if enrollment ≠ null
-        emit PollEnrollment { now = now.value } to this
-    emit AdvanceWork { now = now.value } to this
+        send PollEnrollment { now = now.value } to this
+    send AdvanceWork { now = now.value } to this
     if device_refused
         device_refused = false
-        emit LoseDevice { detail = "this computer's access was revoked" } to this
-    emit Delay { ms = 2000, then = "ServiceTick" } to clock
+        send LoseDevice { detail = "this computer's access was revoked" } to this
+    send Delay { ms = 2000, then = "ServiceTick" } to clock
     return Ticked
+    | The next one comes whatever became of this one.
+    Exception { message ∈ String, … } =>
+        send Delay { ms = 2000, then = "ServiceTick" } to clock
+        send Notice { fatal = false, text = "a tick ended early: " + message } to this
+        return Ticked
 
 | One call: "here", and — with no work in hand — "anything for me?". A
 | server that reads `claim` says so with `claimed`, hands the task back in
 | the same answer and says when to come back (`pulse_ms`); an older one
 | gets the separate ClaimTask it always got, every tick.
 Pulse =>
-    emit Capabilities to this get offered
-    emit AdvertisedGrants to this get advertised
+    send Capabilities to this get offered
+    send AdvertisedGrants to this get advertised
     claiming = false
     if work = null, claiming = true
-    emit Gateway { particle = Heartbeat { device_id = device_id, credential = credential, capabilities = offered.items, grants = advertised.items, claim = claiming } } to this get pulse
+    send Gateway { particle = Heartbeat { device_id = device_id, credential = credential, capabilities = offered.items, grants = advertised.items, claim = claiming } } to this get pulse
     if pulse ∈ Forbidden
-        emit LoseDevice { detail = "this computer's access was revoked" } to this
+        send LoseDevice { detail = "this computer's access was revoked" } to this
         return Revoked
     if pulse ∈ Denied
-        emit ExpireAccount to this
+        send ExpireAccount to this
         return Offline
     if pulse ∉ DeviceOnline
         connection = "offline"
         return Offline
     connection = "connected"
-    if pulse.revoked_grants ∈ Array and pulse.revoked_grants ≠ []
-        emit DropGrants { ids = pulse.revoked_grants, why = "revoked by the owner in Mike" } to this
+    revoked = pulse.revoked_grants
+    if revoked ∈ Array of String and revoked ≠ []
+        send DropGrants { ids = revoked, why = "revoked by the owner in Mike" } to this
     if recovery ≠ null
-        emit ReportRecovery to this
+        send ReportRecovery to this
     if work ≠ null
         return Online
     if pulse.claimed = true
         pace = 2000
         if pulse.pulse_ms ∈ Number and pulse.pulse_ms ≥ 1000 and pulse.pulse_ms ≤ 30000, pace = pulse.pulse_ms
-        emit Timestamp to core get pulsed
+        send Timestamp to core get pulsed
         pulse_due_at = pulsed.value + pace / 1000
         if pulse.task ∈ InterfaceTask or pulse.task ∈ TerminalStep
-            emit ReceiveWork { task = pulse.task } to this
+            send ReceiveWork { task = pulse.task } to this
         return Online
-    emit Gateway { particle = ClaimTask { device_id = device_id, credential = credential } } to this get task
+    send Gateway { particle = ClaimTask { device_id = device_id, credential = credential } } to this get task
     if task ∈ Forbidden
-        emit LoseDevice { detail = "this computer's access was revoked" } to this
+        send LoseDevice { detail = "this computer's access was revoked" } to this
         return Revoked
     if task ∈ InterfaceTask or task ∈ TerminalStep
-        emit ReceiveWork { task = task } to this
+        send ReceiveWork { task = task } to this
     return Online
 
 | ---- Activity: what this generation's clients see, bounded ----
 
-Remember { entry } =>
-    emit Timestamp to core get now
+Remember { entry ∈ Entry } =>
+    send Timestamp to core get now
     activity += [entry + { at = now.value }]
-    emit Length { value = activity } to core get count
+    send Length { value = activity } to lists get count
     if count.value > 30
         activity = activity[count.value - 30, length)
     return Remembered
 
-Note { text } =>
-    emit Remember { entry = { kind = "note", text = text, id = "", argv = [], cwd = "", state = "", exit_code = null, stdout = "", stderr = "" } } to this
+Note { text ∈ String } =>
+    send Remember { entry = { kind = "note", text = text, id = "", argv = [], cwd = "", state = "", exit_code = null, stdout = "", stderr = "" } } to this
     return Noted
 
 | ---- The current task ----
 |
 | One task at a time, exactly as the gateway delivered it. `work` keeps one
 | shape for both kinds so every client reads the same fields.
-ReceiveWork { task } =>
-    emit Timestamp to core get now
-    emit RandomToken to this get approval
+ReceiveWork { task ∈ { id ∈ String, … } } =>
+    send Timestamp to core get now
+    send RandomToken to this get approval
     kind = "file"
-    argv = []
+    argv ∈ Array of String = []
     cwd = ""
     goal = ""
+    | What is not a command, or not a directory, stays empty and is refused
+    | below.
     if task ∈ TerminalStep
         kind = "terminal"
-        argv = task.argv
-        cwd = task.cwd
-    if task ∈ InterfaceTask, goal = task.goal
+        if task.argv ∈ Array of String, argv = task.argv
+        if task.cwd ∈ String, cwd = task.cwd
+    if task ∈ InterfaceTask and task.goal ∈ String, goal = task.goal
     grant_id = ""
     if task ∈ TerminalStep and task.grant_id ∈ String, grant_id = task.grant_id
     root_token = ""
     if task ∈ TerminalStep and task.root_token ∈ String, root_token = task.root_token
-    emit SeenBefore { id = task.id } to this get repeated
+    send SeenBefore { id = task.id } to this get repeated
+    approval_id = ""
+    if approval ∈ Token, approval_id = approval.value
     work = {
         id = task.id
         kind = kind
         stage = "awaiting_approval"
-        approval_id = approval.value
+        approval_id = approval_id
         approver = ""
         argv = argv
         cwd = cwd
@@ -731,85 +831,84 @@ ReceiveWork { task } =>
         root_token = root_token
         timeout = 60
     }
-    emit MarkInflight { stage = "claimed" } to this
-    emit Remember { entry = { kind = "requested", text = goal, id = task.id, argv = argv, cwd = cwd, state = "", exit_code = null, stdout = "", stderr = "" } } to this
+    send MarkInflight { stage = "claimed" } to this
+    send Remember { entry = { kind = "requested", text = goal, id = task.id, argv = argv, cwd = cwd, state = "", exit_code = null, stdout = "", stderr = "" } } to this
     if approval ∉ Token
-        emit FinishWork { state = "failed", exit_code = null, stdout = "", stderr = "the local service had no random source for the approval", outcome = "failed", detail = "the local service could not prepare the approval" } to this
+        send FinishWork { state = "failed", exit_code = null, stdout = "", stderr = "the local service had no random source for the approval", outcome = "failed", detail = "the local service could not prepare the approval" } to this
         return WorkReceived
     | Delivered again (a gateway retry, a restored inbox): what this service
     | already received is never run a second time.
     if repeated.yes
-        emit FinishWork { state = "rejected", exit_code = null, stdout = "", stderr = "this step was delivered again; this computer already received it once and does not repeat it", outcome = "failed", detail = "this task was delivered again; it is not repeated" } to this
+        send FinishWork { state = "rejected", exit_code = null, stdout = "", stderr = "this step was delivered again; this computer already received it once and does not repeat it", outcome = "failed", detail = "this task was delivered again; it is not repeated" } to this
         return WorkReceived
     if task.device_id ≠ device_id
-        emit FinishWork { state = "rejected", exit_code = null, stdout = "", stderr = "this task belongs to another device; it did not run", outcome = "failed", detail = "wrong device" } to this
+        send FinishWork { state = "rejected", exit_code = null, stdout = "", stderr = "this task belongs to another device; it did not run", outcome = "failed", detail = "wrong device" } to this
         return WorkReceived
     if kind = "terminal"
-        valid = argv ∈ Array and argv ≠ [] and cwd ∈ String and cwd ≠ ""
-        if not valid
-            emit FinishWork { state = "rejected", exit_code = null, stdout = "", stderr = "the step had no valid command", outcome = "failed", detail = "" } to this
+        if argv = [] or cwd = ""
+            send FinishWork { state = "rejected", exit_code = null, stdout = "", stderr = "the step had no valid command", outcome = "failed", detail = "" } to this
             return WorkReceived
         if task.approval_mode ≠ null
             if task.approval_mode ≠ "auto" and task.approval_mode ≠ "ask"
-                emit FinishWork { state = "rejected", exit_code = null, stdout = "", stderr = "unknown terminal mode; it did not run", outcome = "failed", detail = "" } to this
+                send FinishWork { state = "rejected", exit_code = null, stdout = "", stderr = "unknown terminal mode; it did not run", outcome = "failed", detail = "" } to this
                 return WorkReceived
             if task.approval_mode = "ask" and task.confirmed ≠ true
-                emit FinishWork { state = "rejected", exit_code = null, stdout = "", stderr = "Ask mode has no confirmed owner answer; it did not run", outcome = "failed", detail = "" } to this
+                send FinishWork { state = "rejected", exit_code = null, stdout = "", stderr = "Ask mode has no confirmed owner answer; it did not run", outcome = "failed", detail = "" } to this
                 return WorkReceived
             if user_id = "0"
-                emit FinishWork { state = "rejected", exit_code = null, stdout = "", stderr = "mode-based unattended commands are refused for root; run Mike as your ordinary user", outcome = "failed", detail = "" } to this
+                send FinishWork { state = "rejected", exit_code = null, stdout = "", stderr = "mode-based unattended commands are refused for root; run Mike as your ordinary user", outcome = "failed", detail = "" } to this
                 return WorkReceived
             | Root only through mike-root, with the step Mike's server signed
             | after the person's yes; plain sudo never runs here.
             if root_token ≠ "" and (task.approval_mode ≠ "ask" or task.confirmed ≠ true)
-                emit FinishWork { state = "rejected", exit_code = null, stdout = "", stderr = "root steps run only after the person's yes in Mike; it did not run", outcome = "failed", detail = "" } to this
+                send FinishWork { state = "rejected", exit_code = null, stdout = "", stderr = "root steps run only after the person's yes in Mike; it did not run", outcome = "failed", detail = "" } to this
                 return WorkReceived
             if root_token = "" and (argv[0] = "sudo" or argv[0] = "su" or argv[0] = "pkexec" or argv[0] = "doas")
-                emit FinishWork { state = "rejected", exit_code = null, stdout = "", stderr = "root steps go through mike-root with a step Mike signed; it did not run", outcome = "failed", detail = "" } to this
+                send FinishWork { state = "rejected", exit_code = null, stdout = "", stderr = "root steps go through mike-root with a step Mike signed; it did not run", outcome = "failed", detail = "" } to this
                 return WorkReceived
-            emit Note { text = "Running under the person's selected " + task.approval_mode + " mode." } to this
-            emit StartTerminal to this
+            send Note { text = "Running under the person's selected " + task.approval_mode + " mode." } to this
+            send StartTerminal to this
             return WorkReceived
         if grant_id ≠ ""
-            emit GrantCheck { grant_id = grant_id, argv = argv, cwd = cwd, confirmed = task.confirmed = true } to this get allowed
+            send GrantCheck { grant_id = grant_id, argv = argv, cwd = cwd, confirmed = task.confirmed = true } to this get allowed
             if allowed ∉ GrantAllows
-                emit FinishWork { state = "rejected", exit_code = null, stdout = "", stderr = "outside this computer's grant: " + allowed.reason + "; it did not run", outcome = "failed", detail = "" } to this
+                send FinishWork { state = "rejected", exit_code = null, stdout = "", stderr = "outside this computer's grant: " + allowed.reason + "; it did not run", outcome = "failed", detail = "" } to this
                 return WorkReceived
             work = work + { cwd = allowed.cwd, timeout = allowed.timeout, approver = "grant:" + grant_id }
-            emit Note { text = "Running under grant " + grant_id + " without a local approval." } to this
-            emit StartTerminal to this
+            send Note { text = "Running under grant " + grant_id + " without a local approval." } to this
+            send StartTerminal to this
             return WorkReceived
         | Pairing grants nothing: a server runs no step without a grant, and
         | has no window where a person could approve one.
         if headless
-            emit FinishWork { state = "rejected", exit_code = null, stdout = "", stderr = "no grant on this server covers this step; it did not run", outcome = "failed", detail = "" } to this
+            send FinishWork { state = "rejected", exit_code = null, stdout = "", stderr = "no grant on this server covers this step; it did not run", outcome = "failed", detail = "" } to this
             return WorkReceived
     if kind = "file" and headless
-        emit FinishWork { state = "", exit_code = null, stdout = "", stderr = "", outcome = "failed", detail = "this server has no person at a screen to choose or open a file" } to this
+        send FinishWork { state = "", exit_code = null, stdout = "", stderr = "", outcome = "failed", detail = "this server has no person at a screen to choose or open a file" } to this
     return WorkReceived
 
 | The task waits for an approval-capable client. A claim by a session that
 | has gone is released; past the deadline the task is reported as not run.
-AdvanceWork { now } =>
+AdvanceWork { now ∈ Number } =>
     if work = null
         return NoWork
     if work.stage = "running" or work.stage = "opening"
-        emit CheckWorker { now = now } to this
+        send CheckWorker { now = now } to this
         return Advanced
     if work.stage = "reporting"
-        emit DeliverReport to this
+        send DeliverReport to this
         return Advanced
     if work.approver ≠ "" and work.grant_id = ""
-        emit SessionById { id = work.approver } to this get approver
+        send SessionById { id = work.approver } to this get approver
         if approver ∉ SessionFound
             work = work + { approver = "" }
     if now ≥ work.deadline
-        emit FinishWork { state = "cancelled", exit_code = null, stdout = "", stderr = "no local approval was given before the step expired; it did not run", outcome = "declined", detail = "no local approval was given before the task expired; nothing was opened" } to this
+        send FinishWork { state = "cancelled", exit_code = null, stdout = "", stderr = "no local approval was given before the step expired; it did not run", outcome = "declined", detail = "no local approval was given before the task expired; nothing was opened" } to this
     return Advanced
 
 | Records the final observation and tries to deliver it. Terminal fields are
 | used for a terminal step, outcome/detail for a file task.
-FinishWork { state, exit_code, stdout, stderr, outcome, detail } =>
+FinishWork { state ∈ String, exit_code ∈ Number ∪ Null, stdout ∈ String, stderr ∈ String, outcome ∈ String, detail ∈ String } =>
     if work = null
         return NoWork
     | Command output arrives already bounded by the worker (4096 UTF-8 bytes
@@ -820,8 +919,8 @@ FinishWork { state, exit_code, stdout, stderr, outcome, detail } =>
     entry = { kind = "result", text = detail, id = work.id, argv = work.argv, cwd = work.cwd, state = state, exit_code = exit_code, stdout = stdout, stderr = stderr }
     if work.kind = "file"
         entry = entry + { state = outcome }
-    emit Remember { entry = entry } to this
-    emit DeliverReport to this get delivered
+    send Remember { entry = entry } to this
+    send DeliverReport to this get delivered
     return delivered
 
 | Delivery is retried on later ticks: repeating the same result is safe at
@@ -833,13 +932,13 @@ DeliverReport =>
     result = work.report
     completed = ApiUnavailable
     if work.kind = "terminal"
-        emit Gateway { particle = CompleteTerminalStep { device_id = device_id, credential = credential, id = work.id, state = result.state, exit_code = result.exit_code, stdout = result.stdout, stderr = result.stderr } } to this get answered
+        send Gateway { particle = CompleteTerminalStep { device_id = device_id, credential = credential, id = work.id, state = result.state, exit_code = result.exit_code, stdout = result.stdout, stderr = result.stderr } } to this get answered
         completed = answered
     if work.kind = "file"
-        emit Gateway { particle = CompleteTask { device_id = device_id, credential = credential, id = work.id, outcome = result.outcome, detail = result.detail } } to this get answered
+        send Gateway { particle = CompleteTask { device_id = device_id, credential = credential, id = work.id, outcome = result.outcome, detail = result.detail } } to this get answered
         completed = answered
     if completed ∈ TaskCompleted
-        emit ClearInflight to this
+        send ClearInflight to this
         work = null
         return Delivered
     if completed ∈ Forbidden
@@ -848,35 +947,35 @@ DeliverReport =>
         device_refused = true
         return NotDelivered
     if completed ∈ Rejected
-        emit Note { text = "Mike Interface refused this result: " + completed.reason } to this
-        emit ClearInflight to this
+        send Note { text = "Mike Interface refused this result: $completed.reason" } to this
+        send ClearInflight to this
         work = null
         return NotDelivered
-    emit Timestamp to core get now
+    send Timestamp to core get now
     if now.value > work.report_until
-        emit Note { text = "The result could not reach Mike before the step expired; Mike will treat its outcome as unknown." } to this
-        emit ClearInflight to this
+        send Note { text = "The result could not reach Mike before the step expired; Mike will treat its outcome as unknown." } to this
+        send ClearInflight to this
         work = null
     return NotDelivered
 
 | Ends the current task when its generation ends. A running process is
 | stopped first. With a usable device the outcome is reported once; after
 | revocation the gateway already reports the task as revoked.
-AbandonWork { detail, can_report } =>
+AbandonWork { detail ∈ String, can_report ∈ Boolean } =>
     if work = null
         return NoWork
     if work.stage = "running" or work.stage = "opening"
-        emit StopWorker { force = true } to this
+        send StopWorker { force = true } to this
         if work.stage = "running"
-            emit CollectTerminal to this get collected
+            send CollectTerminal to this get collected
             work = work + { stage = "reporting", report = { state = "cancelled", exit_code = null, stdout = collected.stdout, stderr = detail + "; the command was stopped", outcome = "", detail = "" } }
         if work.stage = "opening"
             work = work + { stage = "reporting", report = { state = "", exit_code = null, stdout = "", stderr = "", outcome = "failed", detail = detail + " while the file was being opened; whether it opened is unknown" } }
     if work.stage ≠ "reporting"
         work = work + { stage = "reporting", report = { state = "cancelled", exit_code = null, stdout = "", stderr = detail + " before the step ran", outcome = "declined", detail = detail + "; nothing was opened" } }
     if can_report and account_token ≠ "" and credential ≠ ""
-        emit DeliverReport to this
-    emit ClearInflight to this
+        send DeliverReport to this
+    send ClearInflight to this
     work = null
     return Abandoned
 
@@ -885,27 +984,27 @@ AbandonWork { detail, can_report } =>
 | A marker is kept while a task is claimed. If the service stops with one,
 | the next start reports what is known — "did not run" before approval,
 | "unknown" once the effect had begun — and never repeats the effect.
-MarkInflight { stage } =>
+MarkInflight { stage ∈ String } =>
     if work = null
         return NoWork
-    emit Stringify { value = { owner = account_email, device_id = device_id, id = work.id, kind = work.kind, stage = stage } } to json get text
-    emit WritePrivate { path = state_dir + "/inflight", text = text.value } to this get wrote
+    send Stringify { value = { owner = account_email, device_id = device_id, id = work.id, kind = work.kind, stage = stage } } to json get text
+    send WritePrivate { path = state_dir + "/inflight", text = text.value } to this get wrote
     return wrote
 
 ClearInflight =>
-    emit Run { command = "rm", args = ["-f", "--", state_dir + "/inflight"] } to proc
+    send Run { command = "rm", args = ["-f", "--", state_dir + "/inflight"] } to proc
     return Cleared
 
 LoadRecovery =>
-    emit ReadPrivate { path = state_dir + "/inflight" } to this get saved
+    send ReadPrivate { path = state_dir + "/inflight" } to this get saved
     if saved ∉ ReadText
         return NoRecovery
-    emit Parse { text = saved.text } to json get parsed
-    if parsed ∈ Exception or parsed.value ∉ Object or parsed.value.id ∉ String
-        emit ClearInflight to this
+    send Parse { text = saved.text } to json get parsed
+    if parsed ∈ Exception or parsed.value ∉ Inflight
+        send ClearInflight to this
         return NoRecovery
     recovery = parsed.value
-    emit Notice { text = "a task was in progress when the service last stopped; its outcome will be reported as uncertain" } to this
+    send Notice { text = "a task was in progress when the service last stopped; its outcome will be reported as uncertain" } to this
     return RecoveryLoaded
 
 ReportRecovery =>
@@ -913,7 +1012,7 @@ ReportRecovery =>
         return NoRecovery
     if recovery.owner ≠ account_email or recovery.device_id ≠ device_id
         recovery = null
-        emit ClearInflight to this
+        send ClearInflight to this
         return NoRecovery
     began = recovery.stage = "running"
     answered = ApiUnavailable
@@ -923,7 +1022,7 @@ ReportRecovery =>
         if began
             state = "failed"
             stderr = "the Mike service stopped while this command was running; whether it finished is unknown"
-        emit Gateway { particle = CompleteTerminalStep { device_id = device_id, credential = credential, id = recovery.id, state = state, exit_code = null, stdout = "", stderr = stderr } } to this get sent
+        send Gateway { particle = CompleteTerminalStep { device_id = device_id, credential = credential, id = recovery.id, state = state, exit_code = null, stdout = "", stderr = stderr } } to this get sent
         answered = sent
     if recovery.kind = "file"
         outcome = "declined"
@@ -931,13 +1030,13 @@ ReportRecovery =>
         if began
             outcome = "failed"
             detail = "the Mike service stopped while opening the file; whether it opened is unknown"
-        emit Gateway { particle = CompleteTask { device_id = device_id, credential = credential, id = recovery.id, outcome = outcome, detail = detail } } to this get sent
+        send Gateway { particle = CompleteTask { device_id = device_id, credential = credential, id = recovery.id, outcome = outcome, detail = detail } } to this get sent
         answered = sent
     if answered ∈ ApiUnavailable
         return RecoveryPending
-    emit Note { text = "After a restart, Mike was told how far the interrupted step got." } to this
+    send Note { text = "After a restart, Mike was told how far the interrupted step got." } to this
     recovery = null
-    emit ClearInflight to this
+    send ClearInflight to this
     return RecoveryReported
 
 | ======== Execution ========
@@ -959,82 +1058,83 @@ StartTerminal =>
     result_path = runtime_dir + "/" + name + ".result"
     step = { argv = work.argv, cwd = work.cwd, timeout_seconds = work.timeout, report_bytes = 4096 }
     if work.root_token ∈ String and work.root_token ≠ "", step = step + { root_token = work.root_token }
-    emit Stringify { value = step } to json get request
-    emit WritePrivate { path = request_path, text = request.value } to this get wrote
+    send Stringify { value = step } to json get request
+    send WritePrivate { path = request_path, text = request.value } to this get wrote
     if wrote ∉ Written
-        emit FinishWork { state = "failed", exit_code = null, stdout = "", stderr = "the local service could not prepare the command", outcome = "", detail = "" } to this
+        send FinishWork { state = "failed", exit_code = null, stdout = "", stderr = "the local service could not prepare the command", outcome = "", detail = "" } to this
         return NotStarted
-    emit MarkInflight { stage = "running" } to this
-    emit Spawn { id = name, command = "/bin/sh", args = ["-c", "umask 077; exec /usr/bin/python3 \"\$0\" < \"\$1\" > \"\$2\"", adapters_dir + "/terminal_worker.py", request_path, result_path], cwd = adapters_dir } to proc get child
+    send MarkInflight { stage = "running" } to this
+    send Spawn { id = name, command = "/bin/sh", args = ["-c", "umask 077; exec /usr/bin/python3 \"\$0\" < \"\$1\" > \"\$2\"", adapters_dir + "/terminal_worker.py", request_path, result_path], cwd = adapters_dir } to proc get child
     if child ∈ Exception
-        emit Run { command = "rm", args = ["-f", "--", request_path] } to proc
-        emit FinishWork { state = "failed", exit_code = null, stdout = "", stderr = "the terminal worker could not start", outcome = "", detail = "" } to this
+        send Run { command = "rm", args = ["-f", "--", request_path] } to proc
+        send FinishWork { state = "failed", exit_code = null, stdout = "", stderr = "the terminal worker could not start", outcome = "", detail = "" } to this
         return NotStarted
-    emit Timestamp to core get now
+    send Timestamp to core get now
     work = work + { stage = "running", started_at = now.value, pid = child.pid, process_id = name, request_path = request_path, result_path = result_path }
-    emit Remember { entry = { kind = "running", text = "", id = work.id, argv = work.argv, cwd = work.cwd, state = "running", exit_code = null, stdout = "", stderr = "" } } to this
-    emit Delay { ms = 250, then = WorkerTick { id = work.id } } to clock
+    send Remember { entry = { kind = "running", text = "", id = work.id, argv = work.argv, cwd = work.cwd, state = "running", exit_code = null, stdout = "", stderr = "" } } to this
+    send Delay { ms = 250, then = WorkerTick { id = work.id } } to clock
     return TerminalStarted
 
 | A quicker check than the heartbeat while something runs, so a result is
 | reported promptly. It re-arms only for the same task.
-WorkerTick { id } =>
+WorkerTick { id ∈ String } =>
     if work = null or work.id ≠ id
         return Ignored
     if work.stage ≠ "running" and work.stage ≠ "opening"
         return Ignored
-    emit Timestamp to core get now
-    emit CheckWorker { now = now.value } to this get checked
+    send Timestamp to core get now
+    send CheckWorker { now = now.value } to this get checked
     if checked ∈ StillRunning
-        emit Delay { ms = 250, then = WorkerTick { id = id } } to clock
+        send Delay { ms = 250, then = WorkerTick { id = id } } to clock
     return checked
 
-CheckWorker { now } =>
+CheckWorker { now ∈ Number } =>
     if work = null or work.process_id = ""
         return NoWork
-    emit Status { id = work.process_id } to proc get status
+    send Status { id = work.process_id } to proc get status
     alive = status ∈ StatusResult and status.alive
     if alive
         limit = work.timeout + 15
         if work.kind = "file", limit = 150
         if now - work.started_at ≤ limit
             return StillRunning
-        emit StopWorker { force = true } to this
+        send StopWorker { force = true } to this
     if work.kind = "file"
         opened = status ∈ StatusResult and not alive and status.code = 0
         if opened
-            emit FinishWork { state = "", exit_code = null, stdout = "", stderr = "", outcome = "opened", detail = work.file } to this
+            send FinishWork { state = "", exit_code = null, stdout = "", stderr = "", outcome = "opened", detail = work.file } to this
             return WorkerDone
-        emit FinishWork { state = "", exit_code = null, stdout = "", stderr = "", outcome = "failed", detail = "the document portal could not open the reviewed file" } to this
+        send FinishWork { state = "", exit_code = null, stdout = "", stderr = "", outcome = "failed", detail = "the document portal could not open the reviewed file" } to this
         return WorkerDone
-    emit CollectTerminal to this get result
+    send CollectTerminal to this get result
     if alive
-        emit FinishWork { state = "failed", exit_code = null, stdout = result.stdout, stderr = "the terminal worker did not finish in time and was stopped", outcome = "", detail = "" } to this
+        send FinishWork { state = "failed", exit_code = null, stdout = result.stdout, stderr = "the terminal worker did not finish in time and was stopped", outcome = "", detail = "" } to this
         return WorkerDone
-    emit FinishWork { state = result.state, exit_code = result.exit_code, stdout = result.stdout, stderr = result.stderr, outcome = "", detail = "" } to this
+    send FinishWork { state = result.state, exit_code = result.exit_code, stdout = result.stdout, stderr = result.stderr, outcome = "", detail = "" } to this
     return WorkerDone
 
 | SIGTERM lets the worker kill its whole command group; `Kill` would be
 | SIGKILL and orphan it. A pid is signalled only while its child has not been
 | reaped (the last Status said alive), so it cannot name another process.
-StopWorker { force } =>
+StopWorker { force ∈ Boolean } =>
     if work = null or work.process_id = "" or work.pid = 0
         return NotRunning
-    emit Status { id = work.process_id } to proc get status
+    send Status { id = work.process_id } to proc get status
     if status ∉ StatusResult or not status.alive
         return Stopped
-    emit Run { command = "kill", args = ["-TERM", "" + work.pid] } to proc
+    send Run { command = "kill", args = ["-TERM", "" + work.pid] } to proc
     if not force
         return Stopping
     waited = 0
     loop
-        emit Status { id = work.process_id } to proc get later
+        send Status { id = work.process_id } to proc get later
         if later ∉ StatusResult or not later.alive
             break
         if waited ≥ 30
-            emit Kill { id = work.process_id } to proc
+            send Kill { id = work.process_id } to proc get killed
+            if killed ∈ Exception, return Stopped
             break
-        emit Run { command = "sleep", args = ["0.1"] } to proc
+        send Run { command = "sleep", args = ["0.1"] } to proc
         waited += 1
     return Stopped
 
@@ -1042,14 +1142,14 @@ StopWorker { force } =>
 | never an invented success.
 CollectTerminal =>
     state = "failed"
-    exit_code = null
+    exit_code ∈ Number ∪ Null = null
     stdout = ""
     stderr = "the terminal worker returned no result"
     if work ≠ null and work.result_path ≠ ""
-        emit Run { command = "cat", args = ["--", work.result_path] } to proc get read
+        send Run { command = "cat", args = ["--", work.result_path] } to proc get read
         if read ∉ Exception and read.success
-            emit Parse { text = read.stdout } to json get parsed
-            if parsed ∉ Exception and parsed.value ∈ Object and parsed.value.state ∈ String
+            send Parse { text = read.stdout } to json get parsed
+            if parsed ∉ Exception and parsed.value ∈ { state ∈ String, … }
                 found = parsed.value
                 state = found.state
                 stderr = ""
@@ -1058,7 +1158,7 @@ CollectTerminal =>
                 if found.stderr ∈ String, stderr = found.stderr
                 if state = "cancelled" and work.stop_requested and stderr = ""
                     stderr = "stopped locally"
-        emit Run { command = "rm", args = ["-f", "--", work.request_path, work.result_path] } to proc
+        send Run { command = "rm", args = ["-f", "--", work.request_path, work.result_path] } to proc
         | Stopped before the worker could install its handler: it never
         | started the command (that happens after), so this is a stop.
         if state = "failed" and stdout = "" and work.stop_requested
@@ -1078,167 +1178,166 @@ CollectTerminal =>
 | session belongs to one generation (one owner's sign-in): after sign-out,
 | an account change or revocation it is told so and must attach again.
 
-Request { method, path, body, headers } =>
-    emit Route { method = method, path = path, body = body, headers = headers } to this get answer
-    status = 500
-    value = { error = "internal", message = "the service could not answer this request" }
-    if answer ∈ Answer
-        status = answer.status
-        value = answer.value
-    emit Stringify { value = value } to json get encoded
-    text = "{\"error\":\"internal\"}"
-    if encoded ∉ Exception, text = encoded.value
+Request { method ∈ String, path ∈ String, body ∈ String, headers ∈ Object, … } =>
+    send Route { method = method, path = path, body = body, headers = headers } to this get answer
+    if answer ∈ Exception
+        send Notice { fatal = false, text = "a request could not be answered: " + answer.message } to this
+        return Response { status = 500, body = "{\"error\":\"internal\",\"message\":\"the service could not answer this request\"}", content_type = "application/json" }
+    status = answer.status
+    send Stringify { value = answer.value } to json get encoded
+    if encoded ∈ Exception, return Response { status = status, body = "{\"error\":\"internal\"}", content_type = "application/json" }
+    text = encoded.value
     return Response { status = status, body = text, content_type = "application/json" }
 
-Fail { status, error, message } =>
+Fail { status ∈ Number, error ∈ String, message ∈ String } =>
     return Answer { status = status, value = { error = error, message = message } }
 
-Route { method, path, body, headers } =>
+Route { method ∈ String, path ∈ String, body ∈ String, headers ∈ Object } =>
     | A page in any browser sends Origin or Sec-Fetch-* on the requests that
     | could reach here; no first-party client does. DNS rebinding changes Host.
     if headers.origin ≠ null or headers.referer ≠ null or headers["sec-fetch-site"] ≠ null or headers["sec-fetch-mode"] ≠ null
-        emit Fail { status = 403, error = "browser_refused", message = "browser pages cannot use the local Mike service" } to this get refused
+        send Fail { status = 403, error = "browser_refused", message = "browser pages cannot use the local Mike service" } to this get refused
         return refused
     if headers.host ≠ "127.0.0.1:" + listen_port
-        emit Fail { status = 403, error = "host_refused", message = "connect to 127.0.0.1 with the published port" } to this get refused
+        send Fail { status = 403, error = "host_refused", message = "connect to 127.0.0.1 with the published port" } to this get refused
         return refused
     if headers["x-mike-protocol"] ≠ "" + protocol_version
         return Answer { status = 426, value = { error = "protocol_mismatch", message = "this service speaks protocol " + protocol_version, supported = [protocol_version], service = service_version } }
     if not running
-        emit Fail { status = 503, error = "starting", message = "the service is starting" } to this get starting
+        send Fail { status = 503, error = "starting", message = "the service is starting" } to this get starting
         return starting
     bearer = headers.authorization
     if bearer ∉ String or bearer = ""
-        emit Fail { status = 401, error = "unauthorized", message = "a client key or session token is required" } to this get anonymous
+        send Fail { status = 401, error = "unauthorized", message = "a client key or session token is required" } to this get anonymous
         return anonymous
     request = {}
     if method = "POST"
-        emit Parse { text = body } to json get parsed
+        send Parse { text = body } to json get parsed
         if parsed ∈ Exception or parsed.value ∉ Object
-            emit Fail { status = 400, error = "bad_request", message = "the body must be a JSON object" } to this get malformed
+            send Fail { status = 400, error = "bad_request", message = "the body must be a JSON object" } to this get malformed
             return malformed
         request = parsed.value
     if path = "/v1/attach"
         if method ≠ "POST"
-            emit Fail { status = 405, error = "method_not_allowed", message = "attach is POST" } to this get wrong
+            send Fail { status = 405, error = "method_not_allowed", message = "attach is POST" } to this get wrong
             return wrong
         if bearer ≠ "Bearer " + client_key
-            emit Fail { status = 401, error = "unauthorized", message = "the client key was refused" } to this get refused
+            send Fail { status = 401, error = "unauthorized", message = "the client key was refused" } to this get refused
             return refused
-        emit Attach { request = request } to this get attached
+        send Attach { request = request } to this get attached
         return attached
-    emit SessionByToken { bearer = bearer } to this get found
+    send SessionByToken { bearer = bearer } to this get found
     if found ∉ SessionFound
-        emit Fail { status = 401, error = "unauthorized", message = "unknown session; attach again" } to this get unknown
+        send Fail { status = 401, error = "unauthorized", message = "unknown session; attach again" } to this get unknown
         return unknown
     session = found.session
     if session.generation ≠ generation
-        emit DropSession { id = session.id } to this
+        send DropSession { id = session.id } to this
         return Answer { status = 409, value = { error = "session_ended", message = "this computer's Mike session changed; attach again", reason = ended_reason } }
-    emit TouchSession { id = session.id } to this
+    send TouchSession { id = session.id } to this
     if method = "GET" and path = "/v1/state"
-        emit StateFor { session = session } to this get state
+        send StateFor { session = session } to this get state
         return Answer { status = 200, value = state.value }
     if method ≠ "POST"
-        emit Fail { status = 405, error = "method_not_allowed", message = "use POST" } to this get wrong
+        send Fail { status = 405, error = "method_not_allowed", message = "use POST" } to this get wrong
         return wrong
     if path = "/v1/detach"
-        emit DropSession { id = session.id } to this
+        send DropSession { id = session.id } to this
         return Answer { status = 200, value = { detached = true } }
     if path = "/v1/approvals/claim"
-        emit ClaimApproval { session = session, request = request } to this get claimed
+        send ClaimApproval { session = session, request = request } to this get claimed
         return claimed
     if path = "/v1/approvals/answer"
-        emit AnswerApproval { session = session, request = request } to this get answered
+        send AnswerApproval { session = session, request = request } to this get answered
         return answered
     if path = "/v1/work/stop"
-        emit StopWork { session = session, request = request } to this get stopping
+        send StopWork { session = session, request = request } to this get stopping
         return stopping
     if path = "/v1/account/desktop-session"
-        emit DesktopAccountSession { session = session, request = request } to this get handoff
+        send DesktopAccountSession { session = session, request = request } to this get handoff
         return handoff
     if path = "/v1/signout"
-        emit SignOut { detail = "signed out on this computer" } to this get ended
+        send SignOut { detail = "signed out on this computer" } to this get ended
         if ended ∉ SignedOut
-            emit Fail { status = 503, error = "session_not_removed", message = "the saved login could not be removed; sign-out did not complete" } to this get blocked
+            send Fail { status = 503, error = "session_not_removed", message = "the saved login could not be removed; sign-out did not complete" } to this get blocked
             return blocked
         return Answer { status = 200, value = { signed_out = true } }
     if path = "/v1/device/revoke"
-        emit RevokeThisDevice to this get revoked
+        send RevokeThisDevice to this get revoked
         return revoked
     if path = "/v1/enroll/start"
-        emit StartEnrollment { session = session, request = request } to this get enrolling
+        send StartEnrollment { session = session, request = request } to this get enrolling
         return enrolling
     if path = "/v1/grants/add"
-        emit AddGrant { session = session, request = request } to this get added
+        send AddGrant { session = session, request = request } to this get added
         return added
     if path = "/v1/grants/revoke"
-        emit RevokeGrantLocally { session = session, request = request } to this get dropped
+        send RevokeGrantLocally { session = session, request = request } to this get dropped
         return dropped
     if path = "/v1/editor/result" or path = "/v1/editor/close"
-        emit EditorRelay { session = session, request = request, close = path = "/v1/editor/close" } to this get relayed
+        send EditorRelay { session = session, request = request, close = path = "/v1/editor/close" } to this get relayed
         return relayed
     if path = "/v1/chat/settings"
-        emit ChatSettings { session = session } to this get settings
+        send ChatSettings { session = session } to this get settings
         return settings
     if path = "/v1/chat/ask"
-        emit ChatAsk { session = session, request = request } to this get asked
+        send ChatAsk { session = session, request = request } to this get asked
         return asked
     if path = "/v1/chat/hear"
-        emit ChatHear { request = request } to this get heard
+        send ChatHear { request = request } to this get heard
         return heard
     if path = "/v1/chat/read"
-        emit ChatRead { session = session, request = request } to this get reading
+        send ChatRead { session = session, request = request } to this get reading
         return reading
     if path = "/v1/chat/spoken"
-        emit ChatSpoken { session = session, request = request } to this get spoken
+        send ChatSpoken { session = session, request = request } to this get spoken
         return spoken
     if path = "/v1/chat/conversations"
-        emit ChatConversations { request = request } to this get conversations
+        send ChatConversations { request = request } to this get conversations
         return conversations
     if path = "/v1/chat/history"
-        emit ChatHistory { request = request } to this get history
+        send ChatHistory { request = request } to this get history
         return history
     if path = "/v1/chat/compact"
-        emit ChatCompact { request = request } to this get compacting
+        send ChatCompact { request = request } to this get compacting
         return compacting
     if path = "/v1/chat/rename"
-        emit ChatRename { request = request } to this get renamed
+        send ChatRename { request = request } to this get renamed
         return renamed
     if path = "/v1/chat/archive"
-        emit ChatArchive { request = request } to this get archived
+        send ChatArchive { request = request } to this get archived
         return archived
     if path = "/v1/chat/delete"
-        emit ChatDelete { request = request } to this get deleted
+        send ChatDelete { request = request } to this get deleted
         return deleted
     if path = "/v1/chat/resume"
-        emit ChatResume { session = session, request = request } to this get resumed
+        send ChatResume { session = session, request = request } to this get resumed
         return resumed
     if path = "/v1/chat/progress"
-        emit ChatProgress { session = session, request = request } to this get progress
+        send ChatProgress { session = session, request = request } to this get progress
         return progress
     if path = "/v1/chat/confirm"
-        emit ChatConfirm { session = session, request = request } to this get confirmed
+        send ChatConfirm { session = session, request = request } to this get confirmed
         return confirmed
-    emit Fail { status = 404, error = "unknown_route", message = "no such route in protocol 1" } to this get missing
+    send Fail { status = 404, error = "unknown_route", message = "no such route in protocol 1" } to this get missing
     return missing
 
 | ---- Sessions ----
 
-SessionByToken { bearer } =>
+SessionByToken { bearer ∈ String } =>
     loop one over sessions
         if "Bearer " + one.token = bearer
             return SessionFound { session = one }
     return NoSession
 
-SessionById { id } =>
+SessionById { id ∈ String } =>
     loop one over sessions
         if one.id = id
             return SessionFound { session = one }
     return NoSession
 
-TouchSession { id } =>
-    emit Timestamp to core get now
+TouchSession { id ∈ String } =>
+    send Timestamp to core get now
     kept = []
     loop one over sessions
         if one.id = id
@@ -1251,8 +1350,8 @@ TouchSession { id } =>
 | Detaching ends one client's session only. A claim it held is released so
 | another approval-capable client can answer; the task neither runs nor is
 | declined because a window closed. A running command keeps its bounds.
-DropSession { id } =>
-    emit EndEditorSession { id = id } to this
+DropSession { id ∈ String } =>
+    send EndEditorSession { id = id } to this
     kept = []
     loop one over sessions
         if one.id ≠ id, kept += [one]
@@ -1262,104 +1361,104 @@ DropSession { id } =>
     return Dropped
 
 | A client that stops polling is detached after 45 seconds.
-ExpireSessions { now } =>
+ExpireSessions { now ∈ Number } =>
     kept = []
     loop one over sessions
-        if now - one.seen > 45, emit EndEditorSession { id = one.id } to this
+        if now - one.seen > 45, send EndEditorSession { id = one.id } to this
         if now - one.seen ≤ 45, kept += [one]
     sessions = kept
     if work ≠ null and work.approver ≠ "" and work.grant_id = ""
-        emit SessionById { id = work.approver } to this get holder
+        send SessionById { id = work.approver } to this get holder
         if holder ∉ SessionFound
             work = work + { approver = "" }
     return Expired
 
-Attach { request } =>
+Attach { request ∈ Object } =>
     client = "client"
     if request.client ∈ String and request.client ≠ ""
-        emit Length { value = request.client } to core get client_size
+        send Length { value = request.client } to strs get client_size
         if client_size.value ≤ 40, client = request.client
     approvals = request.approvals = true
     mode = "none"
     if request.connect ∈ String, mode = request.connect
     if mode ≠ "none" and mode ≠ "auto" and mode ≠ "switch"
-        emit Fail { status = 400, error = "bad_request", message = "connect must be none, auto or switch" } to this get bad_mode
+        send Fail { status = 400, error = "bad_request", message = "connect must be none, auto or switch" } to this get bad_mode
         return bad_mode
     if mode = "none" and account_restore ≠ null
-        emit Timestamp to core get restoring_at
-        emit MaintainAccount { now = restoring_at.value } to this
-        if account_token ≠ "", emit Pulse to this
+        send Timestamp to core get restoring_at
+        send MaintainAccount { now = restoring_at.value } to this
+        if account_token ≠ "", send Pulse to this
     if mode ≠ "none"
         if request.token ∉ String or request.token = ""
-            emit Fail { status = 400, error = "token_required", message = "connecting needs the account's session token" } to this get no_token
+            send Fail { status = 400, error = "token_required", message = "connecting needs the account's session token" } to this get no_token
             return no_token
-        emit AccountFor { token = request.token } to this get account
+        send AccountFor { token = request.token } to this get account
         if account ∉ Account
-            emit Fail { status = 401, error = "account_refused", message = "the account session was refused" } to this get refused
+            send Fail { status = 401, error = "account_refused", message = "the account session was refused" } to this get refused
             return refused
         if account_restore ≠ null and account_restore.owner ≠ account.email
             if mode ≠ "switch"
-                emit Fail { status = 409, error = "account_mismatch", message = "the saved service login belongs to another account; switch explicitly" } to this get saved_mismatch
+                send Fail { status = 409, error = "account_mismatch", message = "the saved service login belongs to another account; switch explicitly" } to this get saved_mismatch
                 return saved_mismatch
-            emit EndGeneration { reason = "account_changed", detail = "the saved account on this computer changed", can_report = false } to this
-            emit ClearAccount to this
+            send EndGeneration { reason = "account_changed", detail = "the saved account on this computer changed", can_report = false } to this
+            send ClearAccount to this
         same = account_email = account.email and credential ≠ ""
         if same, account_token = request.token
         if not same
             if account_email ≠ "" and account_email ≠ account.email and mode ≠ "switch"
-                emit Fail { status = 409, error = "account_mismatch", message = "this computer's Mike service is signed in to another account; connect explicitly to switch" } to this get mismatch
+                send Fail { status = 409, error = "account_mismatch", message = "this computer's Mike service is signed in to another account; connect explicitly to switch" } to this get mismatch
                 return mismatch
             if account_email = "" and revoked_latch and mode ≠ "switch"
-                emit Fail { status = 409, error = "connect_required", message = "this computer's access was revoked; connect explicitly to pair it again" } to this get latched
+                send Fail { status = 409, error = "connect_required", message = "this computer's access was revoked; connect explicitly to pair it again" } to this get latched
                 return latched
             if account_email ≠ "" and account_email ≠ account.email
-                emit EndGeneration { reason = "account_changed", detail = "the account on this computer changed", can_report = true } to this
+                send EndGeneration { reason = "account_changed", detail = "the account on this computer changed", can_report = true } to this
                 | A server enrolled for the old account is withdrawn, not left behind.
                 if headless
-                    emit Gateway { particle = RevokeSelf { device_id = device_id, credential = credential } } to this
-                    emit ForgetIdentity to this
+                    send Gateway { particle = RevokeSelf { device_id = device_id, credential = credential } } to this
+                    send ForgetIdentity to this
                     account_email = ""
                     device_id = ""
                     credential = ""
-                emit ClearAccount to this
-            emit ConnectAccount { token = request.token, email = account.email } to this get connected
+                send ClearAccount to this
+            send ConnectAccount { token = request.token, email = account.email as String } to this get connected
             if connected ∉ Connected
-                emit Fail { status = 503, error = "gateway_unavailable", message = "the device gateway could not connect this computer" } to this get unavailable
+                send Fail { status = 503, error = "gateway_unavailable", message = "the device gateway could not connect this computer" } to this get unavailable
                 return unavailable
             revoked_latch = false
-            emit Run { command = "rm", args = ["-f", "--", state_dir + "/revoked"] } to proc
+            send Run { command = "rm", args = ["-f", "--", state_dir + "/revoked"] } to proc
     if mode ≠ "none"
         account_restore = null
-        emit SaveAccountSession to this get saved_session
+        send SaveAccountSession to this get saved_session
         if saved_session ∉ SessionStored
-            emit Fail { status = 503, error = "session_not_saved", message = "the account is connected but its private session could not be saved; retry sign-in" } to this get unsaved
+            send Fail { status = 503, error = "session_not_saved", message = "the account is connected but its private session could not be saved; retry sign-in" } to this get unsaved
             return unsaved
-        emit Timestamp to core get connected_at
+        send Timestamp to core get connected_at
         account_refresh_at = connected_at.value + 3600
-    emit Length { value = sessions } to core get open_sessions
+    send Length { value = sessions } to lists get open_sessions
     if open_sessions.value ≥ 16
-        emit Fail { status = 429, error = "too_many_clients", message = "too many local clients are attached" } to this get crowded
+        send Fail { status = 429, error = "too_many_clients", message = "too many local clients are attached" } to this get crowded
         return crowded
-    emit RandomToken to this get secret
+    send RandomToken to this get secret
     if secret ∉ Token
-        emit Fail { status = 503, error = "no_random_source", message = "could not create a session" } to this get no_secret
+        send Fail { status = 503, error = "no_random_source", message = "could not create a session" } to this get no_secret
         return no_secret
-    emit Timestamp to core get now
+    send Timestamp to core get now
     session_serial += 1
     session = { id = "s" + session_serial, token = secret.value, client = client, approvals = approvals, seen = now.value, generation = generation, model = "", thinking = "off", mode = "ask" }
     if account_token ≠ ""
-        emit ApiCall { app = "mike", particle = Impulse { token = account_token, particle = ModelSettings } } to this get model_settings
+        send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = ModelSettings } } to this get model_settings
         if model_settings ∈ ModelSettings, session = session + { model = model_settings.default_model }
     sessions += [session]
-    emit StateFor { session = session } to this get state
+    send StateFor { session = session } to this get state
     return Answer { status = 200, value = { protocol = protocol_version, service = service_version, session_id = session.id, session_token = secret.value, generation = generation, state = state.value } }
 
 | ---- What a session may see ----
 |
 | Never the account token or the device credential. An approval id only for
 | a session that may answer it.
-StateFor { session } =>
-    emit Timestamp to core get now
+StateFor { session ∈ Session } =>
+    send Timestamp to core get now
     clients = 0
     approval_clients = 0
     loop one over sessions
@@ -1375,7 +1474,7 @@ StateFor { session } =>
         awaiting = work.stage = "awaiting_approval" or work.stage = "file_confirm"
         if session.approvals and awaiting, approval_id = work.approval_id
         view = { id = work.id, kind = work.kind, approval_mode = work.approval_mode, stage = work.stage, claim = claim, approval_id = approval_id, argv = work.argv, cwd = work.cwd, goal = work.goal, folder = work.folder, file = work.file, seconds_left = work.deadline - now.value }
-    emit Capabilities to this get offered
+    send Capabilities to this get offered
     enrollment_view = null
     if enrollment ≠ null
         enrollment_view = { state = enrollment.state, user_code = enrollment.user_code, account = enrollment.account, name = enrollment.name, seconds_left = enrollment.expires_at - now.value, detail = enrollment.detail }
@@ -1416,33 +1515,33 @@ StateFor { session } =>
 
 | ---- Approvals: one claimant, one answer ----
 
-FindApproval { approval_id } =>
+FindApproval { approval_id ∈ Any } =>
     if approval_id ∉ String or approval_id = ""
         return NoApproval { status = 400, error = "bad_request", decision = "" }
-    awaiting = work ≠ null and (work.stage = "awaiting_approval" or work.stage = "file_confirm")
-    if awaiting and work.approval_id = approval_id
+    if work ≠ null and work.approval_id = approval_id and (work.stage = "awaiting_approval" or work.stage = "file_confirm")
         return OpenApproval
     loop one over decided
         if one.approval_id = approval_id
             return NoApproval { status = 409, error = "already_decided", decision = one.decision }
     return NoApproval { status = 404, error = "unknown_approval", decision = "" }
 
-ClaimApproval { session, request } =>
+ClaimApproval { session ∈ Session, request ∈ Object } =>
     if not session.approvals
-        emit Fail { status = 403, error = "approvals_not_allowed", message = "this client attached without approval capability" } to this get denied
+        send Fail { status = 403, error = "approvals_not_allowed", message = "this client attached without approval capability" } to this get denied
         return denied
-    emit FindApproval { approval_id = request.approval_id } to this get open
+    send FindApproval { approval_id = request.approval_id } to this get open
     if open ∈ NoApproval
         return Answer { status = open.status, value = { error = open.error, message = "this approval is not open", decision = open.decision } }
+    assert work ≠ null
     if work.approver ≠ "" and work.approver ≠ session.id
-        emit Fail { status = 409, error = "claimed_elsewhere", message = "another local client is presenting this approval" } to this get taken
+        send Fail { status = 409, error = "claimed_elsewhere", message = "another local client is presenting this approval" } to this get taken
         return taken
     work = work + { approver = session.id }
     return Answer { status = 200, value = { claimed = true, id = work.id, stage = work.stage } }
 
-Decided { approval_id, decision, session } =>
+Decided { approval_id ∈ String, decision ∈ String, session ∈ String } =>
     decided += [{ approval_id = approval_id, decision = decision, session = session }]
-    emit Length { value = decided } to core get count
+    send Length { value = decided } to lists get count
     if count.value > 20
         decided = decided[count.value - 20, length)
     return Recorded
@@ -1450,61 +1549,62 @@ Decided { approval_id, decision, session } =>
 | The answer must come from the session that holds the claim (an unclaimed
 | approval is claimed by answering it). A repeated answer is reported as
 | already decided; nothing runs twice.
-AnswerApproval { session, request } =>
-    emit ClaimApproval { session = session, request = request } to this get claim
+AnswerApproval { session ∈ Session, request ∈ Object } =>
+    send ClaimApproval { session = session, request = request } to this get claim
     if claim.status ≠ 200
         return claim
     decision = request.decision
     if decision ≠ "approve" and decision ≠ "decline"
-        emit Fail { status = 400, error = "bad_request", message = "decision must be approve or decline" } to this get unclear
+        send Fail { status = 400, error = "bad_request", message = "decision must be approve or decline" } to this get unclear
         return unclear
-    emit Decided { approval_id = work.approval_id, decision = decision, session = session.id } to this
+    assert work ≠ null
+    send Decided { approval_id = work.approval_id, decision = decision, session = session.id } to this
     if work.kind = "terminal"
         if decision = "decline"
-            emit FinishWork { state = "denied", exit_code = null, stdout = "", stderr = "the person declined the command", outcome = "", detail = "" } to this
+            send FinishWork { state = "denied", exit_code = null, stdout = "", stderr = "the person declined the command", outcome = "", detail = "" } to this
             return Answer { status = 200, value = { stage = "declined" } }
-        emit StartTerminal to this get started
+        send StartTerminal to this get started
         if started ∉ TerminalStarted
             return Answer { status = 503, value = { error = "not_started", message = "the command could not start; Mike was told it failed" } }
         return Answer { status = 200, value = { stage = "running" } }
     if decision = "decline"
         detail = "the person declined the task"
         if work.stage = "file_confirm", detail = "the person declined to open the file"
-        emit FinishWork { state = "", exit_code = null, stdout = "", stderr = "", outcome = "declined", detail = detail } to this
+        send FinishWork { state = "", exit_code = null, stdout = "", stderr = "", outcome = "declined", detail = detail } to this
         return Answer { status = 200, value = { stage = "declined" } }
     if work.stage = "awaiting_approval"
         folder = request.folder
         if folder ∉ String or folder = "" or folder[0, 1) ≠ "/"
-            emit FinishWork { state = "", exit_code = null, stdout = "", stderr = "", outcome = "failed", detail = "no absolute search folder was chosen" } to this
+            send FinishWork { state = "", exit_code = null, stdout = "", stderr = "", outcome = "failed", detail = "no absolute search folder was chosen" } to this
             return Answer { status = 400, value = { error = "invalid_folder", message = "choose an absolute folder" } }
-        emit FindLocalFile { root = folder, query = request.query } to this get match
+        send FindLocalFile { root = folder, query = request.query } to files_gene get match
         if match ∉ FileFound
-            emit FinishWork { state = "", exit_code = null, stdout = "", stderr = "", outcome = "failed", detail = match.reason } to this
+            send FinishWork { state = "", exit_code = null, stdout = "", stderr = "", outcome = "failed", detail = match.reason } to this
             return Answer { status = 404, value = { error = "no_match", message = match.reason } }
-        emit RandomToken to this get next
+        send RandomToken to this get next
         work = work + { stage = "file_confirm", folder = folder, file = match.path, approval_id = next.value }
-        emit Remember { entry = { kind = "found", text = match.path, id = work.id, argv = [], cwd = folder, state = "", exit_code = null, stdout = "", stderr = "" } } to this
+        send Remember { entry = { kind = "found", text = match.path, id = work.id, argv = [], cwd = folder, state = "", exit_code = null, stdout = "", stderr = "" } } to this
         return Answer { status = 200, value = { stage = "file_confirm", file = match.path, approval_id = next.value } }
     spawned += 1
-    emit MarkInflight { stage = "running" } to this
-    emit BeginOpenFile { path = work.file, root = work.folder, id = "open-" + spawned, adapters = adapters_dir } to this get opening
+    send MarkInflight { stage = "running" } to this
+    send BeginOpenFile { path = work.file, root = work.folder, id = "open-" + spawned, adapters = adapters_dir } to files_gene get opening
     if opening ∉ FileOpening
-        emit FinishWork { state = "", exit_code = null, stdout = "", stderr = "", outcome = "failed", detail = opening.reason } to this
+        send FinishWork { state = "", exit_code = null, stdout = "", stderr = "", outcome = "failed", detail = opening.reason } to this
         return Answer { status = 409, value = { error = "not_opened", message = opening.reason } }
-    emit Timestamp to core get now
+    send Timestamp to core get now
     work = work + { stage = "opening", started_at = now.value, pid = opening.pid, process_id = opening.id }
-    emit Delay { ms = 250, then = WorkerTick { id = work.id } } to clock
+    send Delay { ms = 250, then = WorkerTick { id = work.id } } to clock
     return Answer { status = 200, value = { stage = "opening" } }
 
-StopWork { session, request } =>
+StopWork { session ∈ Session, request ∈ Object } =>
     if not session.approvals
-        emit Fail { status = 403, error = "approvals_not_allowed", message = "this client cannot control local work" } to this get denied
+        send Fail { status = 403, error = "approvals_not_allowed", message = "this client cannot control local work" } to this get denied
         return denied
     if work = null or work.id ≠ request.work_id or work.stage ≠ "running"
-        emit Fail { status = 409, error = "not_running", message = "that command is not running" } to this get idle
+        send Fail { status = 409, error = "not_running", message = "that command is not running" } to this get idle
         return idle
     work = work + { stop_requested = true }
-    emit StopWorker { force = false } to this
+    send StopWorker { force = false } to this
     return Answer { status = 200, value = { stopping = true } }
 
 | ---- Ending this computer's session for every client ----
@@ -1512,43 +1612,43 @@ StopWork { session, request } =>
 | Sign-out stops and reports current work, then forgets the account token.
 | The saved pairing stays private on disk, so signing in again as the same
 | account reuses this device rather than pairing another.
-SignOut { detail } =>
-    emit ForgetAccountSession to this get forgotten
+SignOut { detail ∈ String } =>
+    send ForgetAccountSession to this get forgotten
     if forgotten ∉ SessionStored, return SignOutFailed
-    emit EndGeneration { reason = "signed_out", detail = detail, can_report = true } to this
-    emit ClearAccount to this
+    send EndGeneration { reason = "signed_out", detail = detail, can_report = true } to this
+    send ClearAccount to this
     connection = "signed_out"
     if revoked_latch, connection = "revoked"
-    emit Notice { text = "signed out; local work was stopped" } to this
+    send Notice { text = "signed out; local work was stopped" } to this
     return SignedOut
 
 | Ends this device for good: the gateway marks it revoked, the pairing is
 | deleted here, and pairing again needs an explicit connect.
 RevokeThisDevice =>
     if credential = "" or (account_token = "" and not headless)
-        emit Fail { status = 409, error = "not_paired", message = "this computer has no active pairing" } to this get none
+        send Fail { status = 409, error = "not_paired", message = "this computer has no active pairing" } to this get none
         return none
     revoked_id = device_id
     revoked_secret = credential
-    emit EndGeneration { reason = "device_revoked", detail = "this computer's pairing was revoked", can_report = true } to this
+    send EndGeneration { reason = "device_revoked", detail = "this computer's pairing was revoked", can_report = true } to this
     revoked = ApiUnavailable
     if headless
-        emit Gateway { particle = RevokeSelf { device_id = revoked_id, credential = revoked_secret } } to this get self_revoked
+        send Gateway { particle = RevokeSelf { device_id = revoked_id, credential = revoked_secret } } to this get self_revoked
         revoked = self_revoked
     if not headless
-        emit Gateway { particle = RevokeDevice { device_id = revoked_id } } to this get owner_revoked
+        send Gateway { particle = RevokeDevice { device_id = revoked_id } } to this get owner_revoked
         revoked = owner_revoked
     remote = revoked ∈ DeviceRevoked
-    emit ForgetIdentity to this
-    emit ClearInflight to this
+    send ForgetIdentity to this
+    send ClearInflight to this
     recovery = null
-    emit ClearAccount to this
+    send ClearAccount to this
     account_email = ""
     device_id = ""
     credential = ""
     connection = "revoked"
-    emit RememberRevocation to this
-    emit Notice { text = "this computer's pairing was revoked by a local client" } to this
+    send RememberRevocation to this
+    send Notice { text = "this computer's pairing was revoked by a local client" } to this
     return Answer { status = 200, value = { revoked = true, confirmed_by_gateway = remote } }
 
 | ---- Intentional chat input for clients without the web conversation ----
@@ -1558,54 +1658,54 @@ RevokeThisDevice =>
 | it or explicitly resumed it after central ownership verification.
 ForgetTurns =>
     loop one over sessions
-        emit EndEditorSession { id = one.id } to this
+        send EndEditorSession { id = one.id } to this
     turns = []
     return Forgotten
 
-ChatSettings { session } =>
+ChatSettings { session ∈ Session } =>
     if account_token = "", return Answer { status = 409, value = { error = "signed_out", message = "connect an account first" } }
-    emit ApiCall { app = "mike", particle = Impulse { token = account_token, particle = ModelSettings } } to this get settings
+    send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = ModelSettings } } to this get settings
     if settings ∉ ModelSettings, return Answer { status = 503, value = { error = "settings_unavailable", message = "Mike's model settings are unavailable" } }
     return Answer { status = 200, value = settings }
 
-ChatAsk { session, request } =>
+ChatAsk { session ∈ Session, request ∈ Object } =>
     if account_token = ""
-        emit Fail { status = 409, error = "signed_out", message = "connect an account first" } to this get out
+        send Fail { status = 409, error = "signed_out", message = "connect an account first" } to this get out
         return out
     if request.text ∉ String or request.text = ""
-        emit Fail { status = 400, error = "bad_request", message = "text is required" } to this get empty
+        send Fail { status = 400, error = "bad_request", message = "text is required" } to this get empty
         return empty
     if request.images ≠ null
-        emit Stringify { value = request.images } to json get encoded_images
-        emit Run { command = "/usr/bin/python3", args = [adapters_dir + "/validate_images.py"], stdin = encoded_images.value } to proc get checked
+        send Stringify { value = request.images } to json get encoded_images
+        send Run { command = "/usr/bin/python3", args = [adapters_dir + "/validate_images.py"], stdin = encoded_images.value } to proc get checked
         if checked ∈ Exception or not checked.success
             return Answer { status = 400, value = { error = "invalid_images", message = "use at most three PNG/JPEG images, 2 MiB each and 4 MiB total" } }
     workspace = ""
     if request.workspace ∈ String
-        emit Length { value = request.workspace } to core get size
+        send Length { value = request.workspace } to strs get size
         if size.value > 4096
-            emit Fail { status = 400, error = "bad_request", message = "workspace is too long" } to this get long
+            send Fail { status = 400, error = "bad_request", message = "workspace is too long" } to this get long
             return long
         workspace = request.workspace
     editor = null
     if request.editor ∈ Object
         mode = request.editor.mode
         if mode ≠ "ask" and mode ≠ "plan" and mode ≠ "edit" and mode ≠ "auto"
-            emit Fail { status = 400, error = "bad_editor", message = "unknown editor mode" } to this get invalid_mode
+            send Fail { status = 400, error = "bad_editor", message = "unknown editor mode" } to this get invalid_mode
             return invalid_mode
         if workspace = "" or request.editor.context ∉ String
-            emit Fail { status = 400, error = "bad_editor", message = "editor workspace/context required" } to this get invalid_context
+            send Fail { status = 400, error = "bad_editor", message = "editor workspace/context required" } to this get invalid_context
             return invalid_context
-        emit Length { value = request.editor.context } to core get context_size
+        send Length { value = request.editor.context } to strs get context_size
         if context_size.value > 32000
-            emit Fail { status = 400, error = "bad_editor", message = "editor context exceeds 32000 characters" } to this get oversized
+            send Fail { status = 400, error = "bad_editor", message = "editor context exceeds 32000 characters" } to this get oversized
             return oversized
-        emit RandomToken to this get binding
+        send RandomToken to this get binding
         if binding ∉ Token
-            emit Fail { status = 503, error = "no_random_source", message = "could not bind editor" } to this get no_binding
+            send Fail { status = 503, error = "no_random_source", message = "could not bind editor" } to this get no_binding
             return no_binding
         editor = { binding = binding.value, mode = mode, workspace = workspace, context = request.editor.context }
-    emit ApiCall { app = "mike", particle = Impulse { token = account_token, particle = Ask { text = request.text, conversation_id = request.conversation_id, device_id = device_id, workspace = workspace, editor = editor, model = request.model, thinking = request.thinking, mode = request.mode, images = request.images } } } to this get started
+    send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = Ask { text = request.text, conversation_id = request.conversation_id, device_id = device_id, workspace = workspace, editor = editor, model = request.model, thinking = request.thinking, mode = request.mode, images = request.images } } } to this get started
     if started ∈ Busy
         reason = "Mike is still working on the last message in this conversation"
         if started.reason ∈ String, reason = started.reason
@@ -1613,22 +1713,22 @@ ChatAsk { session, request } =>
     if started ∉ Thinking
         reason = "Mike did not start the turn"
         if started.reason ∈ String, reason = started.reason
-        emit Fail { status = 400, error = "turn_rejected", message = reason } to this get unavailable
+        send Fail { status = 400, error = "turn_rejected", message = reason } to this get unavailable
         return unavailable
     selected_sessions = []
     loop one over sessions
         if one.id = session.id, one = one + { model = request.model, thinking = request.thinking, mode = request.mode }
         selected_sessions += [one]
     sessions = selected_sessions
-    emit RememberChat { turn_id = started.turn_id, session = session.id, editor = editor } to this
+    send RememberChat { turn_id = started.turn_id as String, session = session.id, editor = editor } to this
     return Answer { status = 200, value = { turn_id = started.turn_id, conversation_id = started.conversation_id } }
 
 | The person's conversations with Mike, the same list Mike's pages show:
 | `device = "this"` narrows it to the ones this computer took part in.
 | Device names come along so a client can say where each one happened.
-ChatConversations { request } =>
+ChatConversations { request ∈ Object } =>
     if account_token = ""
-        emit Fail { status = 409, error = "signed_out", message = "connect an account first" } to this get out
+        send Fail { status = 409, error = "signed_out", message = "connect an account first" } to this get out
         return out
     filter = ""
     if request.device = "this", filter = device_id
@@ -1639,167 +1739,167 @@ ChatConversations { request } =>
     if request.skip ∈ Number and request.skip ≥ 0, skip = request.skip
     archived = false
     if request.archived = true, archived = true
-    emit ApiCall { app = "mike", particle = Impulse { token = account_token, particle = Conversations { device_id = filter, limit = limit, skip = skip, archived = archived } } } to this get listed
-    if listed ∉ ConversationList or not listed.ok
-        emit Fail { status = 503, error = "mike_unavailable", message = "Mike's conversations are unavailable" } to this get unavailable
+    send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = Conversations { device_id = filter, limit = limit, skip = skip, archived = archived } } } to this get listed
+    if listed ∉ ConversationList or listed.ok ≠ true
+        send Fail { status = 503, error = "mike_unavailable", message = "Mike's conversations are unavailable" } to this get unavailable
         return unavailable
     named = []
-    emit Gateway { particle = MyDevices } to this get mine
+    send Gateway { particle = MyDevices } to this get mine
     if mine ∈ Devices
-        loop one over mine.items
+        loop one over mine.items as Array of Object
             named += [{ device_id = one.device_id, name = one.name, online = one.online = true }]
     return Answer { status = 200, value = { items = listed.items, has_more = listed.has_more, devices = named, this_device = device_id } }
 
 | One conversation's turns, oldest first, to show before continuing it.
-ChatHistory { request } =>
+ChatHistory { request ∈ Object } =>
     if account_token = ""
-        emit Fail { status = 409, error = "signed_out", message = "connect an account first" } to this get out
+        send Fail { status = 409, error = "signed_out", message = "connect an account first" } to this get out
         return out
     if request.conversation_id ∉ String or request.conversation_id = ""
-        emit Fail { status = 400, error = "bad_request", message = "conversation_id is required" } to this get empty
+        send Fail { status = 400, error = "bad_request", message = "conversation_id is required" } to this get empty
         return empty
-    emit ApiCall { app = "mike", particle = Impulse { token = account_token, particle = RecentConversation { conversation_id = request.conversation_id, limit = 50, skip = 0 } } } to this get recent
-    if recent ∉ Recent or not recent.ok
-        emit Fail { status = 503, error = "mike_unavailable", message = "Mike's history is unavailable" } to this get unavailable
+    send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = RecentConversation { conversation_id = request.conversation_id, limit = 50, skip = 0 } } } to this get recent
+    if recent ∉ Recent or recent.ok ≠ true
+        send Fail { status = 503, error = "mike_unavailable", message = "Mike's history is unavailable" } to this get unavailable
         return unavailable
     shown = []
-    loop one over recent.turns
+    loop one over recent.turns as Array of Object
         shown += [{ text = one.text, reply = one.reply }]
     return Answer { status = 200, value = { conversation_id = request.conversation_id, turns = shown, has_more = recent.has_more } }
 
 | `/compact`: Mike folds the conversation so far into its summary (ticket
 | 196, the same `CompactConversation` Mike's page sends). It answers at once;
 | the summary is written in the background and later messages use it.
-ChatCompact { request } =>
+ChatCompact { request ∈ Object } =>
     if account_token = ""
-        emit Fail { status = 409, error = "signed_out", message = "connect an account first" } to this get out
+        send Fail { status = 409, error = "signed_out", message = "connect an account first" } to this get out
         return out
     if request.conversation_id ∉ String or request.conversation_id = ""
-        emit Fail { status = 400, error = "bad_request", message = "conversation_id is required" } to this get empty
+        send Fail { status = 400, error = "bad_request", message = "conversation_id is required" } to this get empty
         return empty
-    emit ApiCall { app = "mike", particle = Impulse { token = account_token, particle = CompactConversation { conversation_id = request.conversation_id } } } to this get compacting
+    send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = CompactConversation { conversation_id = request.conversation_id } } } to this get compacting
     if compacting ∈ Rejected and compacting.reason ∈ String
-        emit Fail { status = 409, error = "not_compacted", message = compacting.reason } to this get refused
+        send Fail { status = 409, error = "not_compacted", message = compacting.reason } to this get refused
         return refused
     if compacting ∉ Compacting
-        emit Fail { status = 503, error = "mike_unavailable", message = "Mike could not compact the conversation" } to this get unavailable
+        send Fail { status = 503, error = "mike_unavailable", message = "Mike could not compact the conversation" } to this get unavailable
         return unavailable
     return Answer { status = 200, value = { conversation_id = request.conversation_id, compacting = true } }
 
 | `/rename`: the person names a conversation (ticket 193, the same
 | `RenameConversation` Mike's page sends). Mike trims it, cuts it to 80
 | characters and refuses one that looks like a credential.
-ChatRename { request } =>
+ChatRename { request ∈ Object } =>
     if account_token = ""
-        emit Fail { status = 409, error = "signed_out", message = "connect an account first" } to this get out
+        send Fail { status = 409, error = "signed_out", message = "connect an account first" } to this get out
         return out
     if request.conversation_id ∉ String or request.conversation_id = "" or request.title ∉ String
-        emit Fail { status = 400, error = "bad_request", message = "conversation_id and title are required" } to this get empty
+        send Fail { status = 400, error = "bad_request", message = "conversation_id and title are required" } to this get empty
         return empty
-    emit ApiCall { app = "mike", particle = Impulse { token = account_token, particle = RenameConversation { conversation_id = request.conversation_id, title = request.title } } } to this get renamed
+    send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = RenameConversation { conversation_id = request.conversation_id, title = request.title } } } to this get renamed
     if renamed ∈ Rejected and renamed.reason ∈ String
-        emit Fail { status = 409, error = "not_renamed", message = renamed.reason } to this get refused
+        send Fail { status = 409, error = "not_renamed", message = renamed.reason } to this get refused
         return refused
     if renamed ∉ ConversationRenamed
-        emit Fail { status = 503, error = "mike_unavailable", message = "Mike could not rename the conversation" } to this get unavailable
+        send Fail { status = 503, error = "mike_unavailable", message = "Mike could not rename the conversation" } to this get unavailable
         return unavailable
     return Answer { status = 200, value = { conversation_id = renamed.conversation_id, title = renamed.title } }
 
 | `/archive` and `/unarchive` (ticket 193): put a conversation away or bring
 | it back. Archived is not deleted; it only leaves the list.
-ChatArchive { request } =>
+ChatArchive { request ∈ Object } =>
     if account_token = ""
-        emit Fail { status = 409, error = "signed_out", message = "connect an account first" } to this get out
+        send Fail { status = 409, error = "signed_out", message = "connect an account first" } to this get out
         return out
     if request.conversation_id ∉ String or request.conversation_id = ""
-        emit Fail { status = 400, error = "bad_request", message = "conversation_id is required" } to this get empty
+        send Fail { status = 400, error = "bad_request", message = "conversation_id is required" } to this get empty
         return empty
     put_away = request.archived ≠ false
-    emit ApiCall { app = "mike", particle = Impulse { token = account_token, particle = ArchiveConversation { conversation_id = request.conversation_id, archived = put_away } } } to this get archived
+    send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = ArchiveConversation { conversation_id = request.conversation_id, archived = put_away } } } to this get archived
     if archived ∈ Rejected and archived.reason ∈ String
-        emit Fail { status = 409, error = "not_archived", message = archived.reason } to this get refused
+        send Fail { status = 409, error = "not_archived", message = archived.reason } to this get refused
         return refused
     if archived ∉ ConversationArchived
-        emit Fail { status = 503, error = "mike_unavailable", message = "Mike could not archive the conversation" } to this get unavailable
+        send Fail { status = 503, error = "mike_unavailable", message = "Mike could not archive the conversation" } to this get unavailable
         return unavailable
     return Answer { status = 200, value = { conversation_id = archived.conversation_id, archived = archived.archived } }
 
 | `/delete` (ticket 193): the conversation and its messages and summary go
 | for good, the same `DeleteConversation` Mike's page sends. What Mike
 | learned from it stays (the owner's decision: memory is permanent).
-ChatDelete { request } =>
+ChatDelete { request ∈ Object } =>
     if account_token = ""
-        emit Fail { status = 409, error = "signed_out", message = "connect an account first" } to this get out
+        send Fail { status = 409, error = "signed_out", message = "connect an account first" } to this get out
         return out
     if request.conversation_id ∉ String or request.conversation_id = ""
-        emit Fail { status = 400, error = "bad_request", message = "conversation_id is required" } to this get empty
+        send Fail { status = 400, error = "bad_request", message = "conversation_id is required" } to this get empty
         return empty
-    emit ApiCall { app = "mike", particle = Impulse { token = account_token, particle = DeleteConversation { conversation_id = request.conversation_id } } } to this get deleted
+    send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = DeleteConversation { conversation_id = request.conversation_id } } } to this get deleted
     if deleted ∈ Rejected and deleted.reason ∈ String
-        emit Fail { status = 409, error = "not_deleted", message = deleted.reason } to this get refused
+        send Fail { status = 409, error = "not_deleted", message = deleted.reason } to this get refused
         return refused
     if deleted ∉ ConversationDeleted
-        emit Fail { status = 503, error = "mike_unavailable", message = "Mike could not delete the conversation" } to this get unavailable
+        send Fail { status = 503, error = "mike_unavailable", message = "Mike could not delete the conversation" } to this get unavailable
         return unavailable
     return Answer { status = 200, value = { conversation_id = deleted.conversation_id, deleted = deleted.deleted } }
 
 | A recording, as words: Mike's `Hear`, the same road a spoken question
 | takes from Mike's own pages. Nothing is kept here; the words go back to
 | the client, which shows them before anything is asked.
-ChatHear { request } =>
+ChatHear { request ∈ Object } =>
     if account_token = ""
-        emit Fail { status = 409, error = "signed_out", message = "connect an account first" } to this get out
+        send Fail { status = 409, error = "signed_out", message = "connect an account first" } to this get out
         return out
     if request.audio_base64 ∉ String or request.audio_base64 = ""
-        emit Fail { status = 400, error = "bad_request", message = "audio_base64 is required" } to this get empty
+        send Fail { status = 400, error = "bad_request", message = "audio_base64 is required" } to this get empty
         return empty
-    emit Length { value = request.audio_base64 } to core get size
+    send Length { value = request.audio_base64 } to strs get size
     if size.value > hear_most
-        emit Fail { status = 413, error = "too_large", message = "the recording is longer than the service takes" } to this get long
+        send Fail { status = 413, error = "too_large", message = "the recording is longer than the service takes" } to this get long
         return long
     if request.format ≠ "wav" and request.format ≠ "webm"
-        emit Fail { status = 400, error = "bad_request", message = "format is wav or webm" } to this get format
+        send Fail { status = 400, error = "bad_request", message = "format is wav or webm" } to this get format
         return format
-    emit ApiCallWaiting { app = "mike", particle = Impulse { token = account_token, particle = Hear { audio_base64 = request.audio_base64, format = request.format } }, seconds = 35 } to this get heard
+    send ApiCallWaiting { app = "mike", particle = Impulse { token = account_token, particle = Hear { audio_base64 = request.audio_base64, format = request.format } }, seconds = 35 } to this get heard
     if heard ∉ Heard or heard.text ∉ String
-        emit Fail { status = 503, error = "mike_unavailable", message = "Mike could not make out the recording" } to this get unavailable
+        send Fail { status = 503, error = "mike_unavailable", message = "Mike could not make out the recording" } to this get unavailable
         return unavailable
     return Answer { status = 200, value = { text = heard.text } }
 
 | Speech uses the same account-authenticated central API as the browser.
 | Reading receipts belong to the requesting local session and generation.
-ChatRead { session, request } =>
+ChatRead { session ∈ Session, request ∈ Object } =>
     if account_token = ""
-        emit Fail { status = 409, error = "signed_out", message = "connect an account first" } to this get denied
+        send Fail { status = 409, error = "signed_out", message = "connect an account first" } to this get denied
         return denied
     if request.text ∉ String or request.text = ""
-        emit Fail { status = 400, error = "bad_request", message = "text is required" } to this get empty
+        send Fail { status = 400, error = "bad_request", message = "text is required" } to this get empty
         return empty
-    emit Length { value = request.text } to core get size
+    send Length { value = request.text } to strs get size
     if size.value > 16384
-        emit Fail { status = 413, error = "too_large", message = "speech text exceeds 16 KiB" } to this get long
+        send Fail { status = 413, error = "too_large", message = "speech text exceeds 16 KiB" } to this get long
         return long
     started_generation = generation
-    emit ApiCall { app = "mike", particle = Impulse { token = account_token, particle = Read { text = request.text } } } to this get reading
+    send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = Read { text = request.text } } } to this get reading
     if generation ≠ started_generation or reading ∉ Speaking or reading.reading_id ∉ String
-        emit Fail { status = 503, error = "speech_unavailable", message = "Mike could not start speech" } to this get failed
+        send Fail { status = 503, error = "speech_unavailable", message = "Mike could not start speech" } to this get failed
         return failed
     readings += [{ id = reading.reading_id, session = session.id, generation = generation }]
-    emit Length { value = readings } to core get many
+    send Length { value = readings } to lists get many
     if many.value > 64, readings = readings[many.value - 64, length)
     return Answer { status = 200, value = { reading_id = reading.reading_id } }
 
-ChatSpoken { session, request } =>
+ChatSpoken { session ∈ Session, request ∈ Object } =>
     owned = false
     loop reading over readings
         if reading.id = request.reading_id and reading.session = session.id and reading.generation = generation, owned = true
     if not owned or account_token = ""
-        emit Fail { status = 403, error = "not_owned", message = "that reading belongs to another session" } to this get denied
+        send Fail { status = 403, error = "not_owned", message = "that reading belongs to another session" } to this get denied
         return denied
     started_generation = generation
-    emit ApiCall { app = "mike", particle = Impulse { token = account_token, particle = Spoken { reading_id = request.reading_id } } } to this get speech
+    send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = Spoken { reading_id = request.reading_id } } } to this get speech
     if generation ≠ started_generation or speech ∉ Speech
-        emit Fail { status = 503, error = "speech_unavailable", message = "Mike's speech is unavailable" } to this get failed
+        send Fail { status = 503, error = "speech_unavailable", message = "Mike's speech is unavailable" } to this get failed
         return failed
     if speech.stage ≠ "speaking"
         keep = []
@@ -1809,13 +1909,13 @@ ChatSpoken { session, request } =>
     return Answer { status = 200, value = { stage = speech.stage, audio_base64 = speech.audio_base64, format = speech.format, reason = speech.reason } }
 
 | Session bindings are a bounded working set, not another chat database.
-RememberChat { turn_id, session, editor } =>
+RememberChat { turn_id ∈ String, session ∈ String, editor ∈ Editor ∪ Null } =>
     turns += [{ turn_id = turn_id, session = session, editor = editor }]
-    emit Length { value = turns } to core get count
+    send Length { value = turns } to lists get count
     if count.value > 128, turns = turns[count.value - 128, length)
     return Remembered
 
-OwnTurn { session, turn_id } =>
+OwnTurn { session ∈ Session, turn_id ∈ Any } =>
     loop one over turns
         if one.turn_id = turn_id and one.session = session.id
             return TurnOwned
@@ -1823,35 +1923,35 @@ OwnTurn { session, turn_id } =>
 
 | Explicit resumption verifies central ownership before binding an existing
 | turn to this session. It never asks again or replays an action/approval.
-ChatResume { session, request } =>
+ChatResume { session ∈ Session, request ∈ Object } =>
     if account_token = "" or request.turn_id ∉ String or request.turn_id = ""
-        emit Fail { status = 409, error = "signed_out", message = "connect an account and name a turn" } to this get denied
+        send Fail { status = 409, error = "signed_out", message = "connect an account and name a turn" } to this get denied
         return denied
-    emit ApiCall { app = "mike", particle = Impulse { token = account_token, particle = Progress { turn_id = request.turn_id } } } to this get turn
+    send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = Progress { turn_id = request.turn_id } } } to this get turn
     if turn ∉ Turn or turn.turn_id ≠ request.turn_id
-        emit Fail { status = 404, error = "unknown_turn", message = "that turn is unavailable for this account" } to this get missing
+        send Fail { status = 404, error = "unknown_turn", message = "that turn is unavailable for this account" } to this get missing
         return missing
-    emit OwnTurn { session = session, turn_id = request.turn_id } to this get owned
-    if owned ∉ TurnOwned, emit RememberChat { turn_id = request.turn_id, session = session.id } to this
-    emit ChatView { session = session, turn = turn, id = request.turn_id } to this get view
+    send OwnTurn { session = session, turn_id = request.turn_id } to this get owned
+    if owned ∉ TurnOwned, send RememberChat { turn_id = request.turn_id, session = session.id } to this
+    send ChatView { session = session, turn = turn, id = request.turn_id as String } to this get view
     return view
 
-ChatProgress { session, request } =>
-    emit OwnTurn { session = session, turn_id = request.turn_id } to this get owned
+ChatProgress { session ∈ Session, request ∈ Object } =>
+    send OwnTurn { session = session, turn_id = request.turn_id } to this get owned
     if owned ∉ TurnOwned
-        emit Fail { status = 404, error = "unknown_turn", message = "this session did not start or resume that turn" } to this get unknown
+        send Fail { status = 404, error = "unknown_turn", message = "this session did not start or resume that turn" } to this get unknown
         return unknown
     binding = ""
     loop one over turns
-        if one.turn_id = request.turn_id and one.session = session.id and one.editor ∈ Object, binding = one.editor.binding
-    emit ApiCall { app = "mike", particle = Impulse { token = account_token, particle = Progress { turn_id = request.turn_id, binding = binding } } } to this get turn
+        if one.turn_id = request.turn_id and one.session = session.id and one.editor ≠ null, binding = one.editor.binding
+    send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = Progress { turn_id = request.turn_id, binding = binding } } } to this get turn
     if turn ∉ Turn
-        emit Fail { status = 503, error = "mike_unavailable", message = "Mike's progress is unavailable" } to this get unavailable
+        send Fail { status = 503, error = "mike_unavailable", message = "Mike's progress is unavailable" } to this get unavailable
         return unavailable
-    emit ChatView { session = session, turn = turn, id = request.turn_id } to this get view
+    send ChatView { session = session, turn = turn, id = request.turn_id as String } to this get view
     return view
 
-ChatView { session, turn, id } =>
+ChatView { session ∈ Session, turn ∈ Object, id ∈ String } =>
     previous = null
     nonce = ""
     loop one over turns
@@ -1861,9 +1961,9 @@ ChatView { session, turn, id } =>
     if turn.stage ≠ "confirm"
         nonce = ""
     if turn.stage = "confirm" and (previous ≠ turn.pending or nonce = "")
-        emit RandomToken to this get minted
+        send RandomToken to this get minted
         if minted ∉ Token
-            emit Fail { status = 503, error = "no_random_source", message = "could not identify the question" } to this get failed
+            send Fail { status = 503, error = "no_random_source", message = "could not identify the question" } to this get failed
             return failed
         nonce = minted.value
     kept = []
@@ -1886,14 +1986,14 @@ ChatView { session, turn, id } =>
         if one.turn_id = id and one.session = session.id and one.editor ∈ Object, editor_request = turn.editor_request
     return Answer { status = 200, value = { turn_id = id, stage = turn.stage, reply = reply, say = say, confirmation_id = nonce, steps = steps, work_id = work_id, editor_request = editor_request, model = turn.model, thinking = turn.thinking, mode = turn.mode } }
 
-ChatConfirm { session, request } =>
-    emit OwnTurn { session = session, turn_id = request.turn_id } to this get owned
+ChatConfirm { session ∈ Session, request ∈ Object } =>
+    send OwnTurn { session = session, turn_id = request.turn_id } to this get owned
     pending = null
     loop one over turns
         if one.turn_id = request.turn_id and one.session = session.id and one.nonce ∈ String and one.nonce ≠ "" and one.nonce = request.confirmation_id
             pending = one.pending
     if owned ∉ TurnOwned or request.yes ∉ Boolean or pending = null
-        emit Fail { status = 409, error = "stale_question", message = "read the current question before answering" } to this get unknown
+        send Fail { status = 409, error = "stale_question", message = "read the current question before answering" } to this get unknown
         return unknown
     | Consume before sending: a lost reply never becomes a duplicate yes.
     kept = []
@@ -1901,9 +2001,9 @@ ChatConfirm { session, request } =>
         if one.turn_id = request.turn_id and one.session = session.id, one = one + { nonce = "", pending = null }
         kept += [one]
     turns = kept
-    emit ApiCall { app = "mike", particle = Impulse { token = account_token, particle = Confirm { turn_id = request.turn_id, yes = request.yes, expected_pending = pending } } } to this get sent
+    send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = Confirm { turn_id = request.turn_id, yes = request.yes, expected_pending = pending } } } to this get sent
     if sent ∉ Confirmed
-        emit Fail { status = 409, error = "decision_unconfirmed", message = "the decision was not confirmed; inspect progress instead of retrying it" } to this get unavailable
+        send Fail { status = 409, error = "decision_unconfirmed", message = "the decision was not confirmed; inspect progress instead of retrying it" } to this get unavailable
         return unavailable
     return Answer { status = 200, value = { sent = sent.sent = true } }
 
@@ -1925,13 +2025,13 @@ ChatConfirm { session, request } =>
 | and the directory only says where it starts, not what it may touch.
 
 LoadHeadless =>
-    emit ReadPrivate { path = state_dir + "/mode" } to this get mode
+    send ReadPrivate { path = state_dir + "/mode" } to this get mode
     if mode ∉ ReadText or mode.text ≠ "headless"
         return NotHeadless
-    emit ReadPrivate { path = state_dir + "/owner" } to this get saved_owner
+    send ReadPrivate { path = state_dir + "/owner" } to this get saved_owner
     if saved_owner ∉ ReadText or saved_owner.text = ""
         return NotHeadless
-    emit LoadIdentity { owner = saved_owner.text } to this get saved
+    send LoadIdentity { owner = saved_owner.text } to this get saved
     if saved ∉ SavedIdentity
         return NotHeadless
     headless = true
@@ -1939,182 +2039,185 @@ LoadHeadless =>
     device_id = saved.device_id
     credential = saved.credential
     connection = "offline"
-    emit LoadDeviceLedger to this
-    emit Notice { text = "headless device loaded; it runs only what its grants cover" } to this
+    send LoadDeviceLedger to this
+    send Notice { text = "headless device loaded; it runs only what its grants cover" } to this
     return HeadlessLoaded
 
 LoadDeviceLedger =>
-    emit ReadPrivate { path = state_dir + "/grants" } to this get saved_grants
+    send ReadPrivate { path = state_dir + "/grants" } to this get saved_grants
     if saved_grants ∈ ReadText
-        emit Parse { text = saved_grants.text } to json get parsed
-        if parsed ∉ Exception and parsed.value ∈ Array, grants = parsed.value
-    emit ReadPrivate { path = state_dir + "/seen" } to this get saved_seen
+        send Parse { text = saved_grants.text } to json get parsed
+        if parsed ∉ Exception and parsed.value ∈ Array of Grant, grants = parsed.value
+    send ReadPrivate { path = state_dir + "/seen" } to this get saved_seen
     if saved_seen ∈ ReadText
-        emit Parse { text = saved_seen.text } to json get parsed_seen
-        if parsed_seen ∉ Exception and parsed_seen.value ∈ Array, seen_tasks = parsed_seen.value
+        send Parse { text = saved_seen.text } to json get parsed_seen
+        if parsed_seen ∉ Exception and parsed_seen.value ∈ Array of String, seen_tasks = parsed_seen.value
     return DeviceLedgerLoaded
 
-StartEnrollment { session, request } =>
+StartEnrollment { session ∈ Session, request ∈ Object } =>
     if not session.approvals
-        emit Fail { status = 403, error = "approvals_not_allowed", message = "this client attached without control capability" } to this get denied
+        send Fail { status = 403, error = "approvals_not_allowed", message = "this client attached without control capability" } to this get denied
         return denied
     if credential ≠ ""
-        emit Fail { status = 409, error = "already_paired", message = "this computer is already paired; revoke that pairing first" } to this get paired
+        send Fail { status = 409, error = "already_paired", message = "this computer is already paired; revoke that pairing first" } to this get paired
         return paired
     expected = request.account
     if expected ∉ String or expected = ""
-        emit Fail { status = 400, error = "account_required", message = "name the account that will confirm the code" } to this get anonymous
+        send Fail { status = 400, error = "account_required", message = "name the account that will confirm the code" } to this get anonymous
         return anonymous
-    emit Length { value = expected } to core get expected_size
+    send Length { value = expected } to strs get expected_size
     if expected_size.value > 200
-        emit Fail { status = 400, error = "account_required", message = "the account name is too long" } to this get long_account
+        send Fail { status = 400, error = "account_required", message = "the account name is too long" } to this get long_account
         return long_account
     name = ""
     if request.name ∈ String, name = request.name
     if name = ""
         name = "Mike server"
-        emit Run { command = "uname", args = ["-n"] } to proc get machine
+        send Run { command = "uname", args = ["-n"] } to proc get machine
         if machine ∉ Exception and machine.success
-            emit Trim { value = machine.stdout } to strs get host_name
+            send Trim { value = machine.stdout } to strs get host_name
             if host_name.value ≠ "", name = "Mike on " + host_name.value
-    emit Length { value = name } to core get name_size
+    send Length { value = name } to strs get name_size
     if name_size.value > 80
-        emit Fail { status = 400, error = "bad_request", message = "the name is too long" } to this get long_name
+        send Fail { status = 400, error = "bad_request", message = "the name is too long" } to this get long_name
         return long_name
-    emit RandomToken to this get secret
+    send RandomToken to this get secret
     if secret ∉ Token
-        emit Fail { status = 503, error = "no_random_source", message = "could not create a device credential" } to this get no_secret
+        send Fail { status = 503, error = "no_random_source", message = "could not create a device credential" } to this get no_secret
         return no_secret
-    emit ApiCall { app = "mike-interface", particle = Open { particle = BeginEnrollment { name = name, platform = "linux", credential = secret.value } } } to this get started
+    send ApiCall { app = "mike-interface", particle = Open { particle = BeginEnrollment { name = name, platform = "linux", credential = secret.value } } } to this get started
     if started ∉ EnrollmentStarted
         reason = "the device gateway could not start an enrollment"
-        if started ∈ Rejected, reason = started.reason
-        emit Fail { status = 503, error = "gateway_unavailable", message = reason } to this get unavailable
+        if started ∈ Rejected and started.reason ∈ String, reason = started.reason
+        send Fail { status = 503, error = "gateway_unavailable", message = reason } to this get unavailable
         return unavailable
-    emit Timestamp to core get now
-    enrollment = { id = started.enrollment_id, user_code = started.user_code, account = expected, name = name, secret = secret.value, state = "pending", expires_at = now.value + started.expires_in, detail = "" }
-    emit Notice { text = "enrollment started for " + expected + "; waiting for the code to be confirmed in Mike" } to this
+    send Timestamp to core get now
+    expires_in = started.expires_in as Number
+    enrollment = { id = started.enrollment_id as String, user_code = started.user_code as String, account = expected, name = name, secret = secret.value, state = "pending", expires_at = now.value + expires_in, detail = "" }
+    send Notice { text = "enrollment started for " + expected + "; waiting for the code to be confirmed in Mike" } to this
     return Answer { status = 200, value = { user_code = started.user_code, expires_in = started.expires_in, name = name, account = expected } }
 
-PollEnrollment { now } =>
+PollEnrollment { now ∈ Number } =>
     if enrollment = null or enrollment.state ≠ "pending"
         return NoEnrollment
     if now ≥ enrollment.expires_at
         enrollment = enrollment + { state = "expired", detail = "the code expired before it was confirmed" }
         return EnrollmentEnded
-    emit ApiCall { app = "mike-interface", particle = Open { particle = PollEnrollment { enrollment_id = enrollment.id, credential = enrollment.secret } } } to this get polled
+    send ApiCall { app = "mike-interface", particle = Open { particle = PollEnrollment { enrollment_id = enrollment.id, credential = enrollment.secret } } } to this get polled
     if polled ∈ EnrollmentExpired or polled ∈ Forbidden
         enrollment = enrollment + { state = "expired", detail = "the gateway no longer knows this enrollment" }
         return EnrollmentEnded
     if polled ∉ EnrollmentConfirmed
         return EnrollmentWaiting
-    if polled.owner ≠ enrollment.account
-        emit ApiCall { app = "mike-interface", particle = Open { particle = RevokeSelf { device_id = polled.device_id, credential = enrollment.secret } } } to this
-        enrollment = enrollment + { state = "refused", detail = "the code was confirmed by " + polled.owner + ", not " + enrollment.account + "; that pairing was revoked at once" }
-        emit Notice { text = "enrollment refused: confirmed by an unexpected account; the pairing was revoked" } to this
+    owner = polled.owner as String
+    paired_id = polled.device_id as String
+    if owner ≠ enrollment.account
+        send ApiCall { app = "mike-interface", particle = Open { particle = RevokeSelf { device_id = paired_id, credential = enrollment.secret } } } to this
+        enrollment = enrollment + { state = "refused", detail = "the code was confirmed by " + owner + ", not " + enrollment.account + "; that pairing was revoked at once" }
+        send Notice { text = "enrollment refused: confirmed by an unexpected account; the pairing was revoked" } to this
         return EnrollmentEnded
-    emit SaveIdentity { owner = polled.owner, id = polled.device_id, secret = enrollment.secret } to this get stored
-    emit WritePrivate { path = state_dir + "/mode", text = "headless" } to this get marked
+    send SaveIdentity { owner = owner, id = paired_id, secret = enrollment.secret } to this get stored
+    send WritePrivate { path = state_dir + "/mode", text = "headless" } to this get marked
     headless = true
-    account_email = polled.owner
-    device_id = polled.device_id
+    account_email = owner
+    device_id = paired_id
     credential = enrollment.secret
     connection = "offline"
     revoked_latch = false
     grants = []
     seen_tasks = []
-    emit Run { command = "rm", args = ["-f", "--", state_dir + "/revoked", state_dir + "/grants", state_dir + "/seen"] } to proc
-    detail = "enrolled as " + polled.name + " for " + polled.owner + "; it runs nothing until a grant is added here"
+    send Run { command = "rm", args = ["-f", "--", state_dir + "/revoked", state_dir + "/grants", state_dir + "/seen"] } to proc
+    detail = "enrolled as $polled.name for " + owner + "; it runs nothing until a grant is added here"
     if stored ∉ Written or marked ∉ Written
         detail = detail + " (the pairing could not be saved privately and will be lost on restart)"
     enrollment = enrollment + { state = "confirmed", detail = detail, secret = "" }
-    emit Notice { text = "enrolled this server as a headless device for " + polled.owner + "; no grants yet" } to this
+    send Notice { text = "enrolled this server as a headless device for " + owner + "; no grants yet" } to this
     return EnrollmentEnded
 
 SaveGrants =>
-    emit Stringify { value = grants } to json get text
-    emit WritePrivate { path = state_dir + "/grants", text = text.value } to this get wrote
+    send Stringify { value = grants } to json get text
+    send WritePrivate { path = state_dir + "/grants", text = text.value } to this get wrote
     return wrote
 
 | Words of one prefix, split on spaces: "git status" → ["git", "status"].
-PrefixWords { text } =>
+PrefixWords { text ∈ Any } =>
     if text ∉ String
         return Words { ok = false, items = [] }
-    emit Split { value = text, separator = " " } to strs get parts
+    send Split { value = text, separator = " " } to strs get parts
     words = []
     loop part over parts.value
         if part ≠ "", words += [part]
-    emit Length { value = words } to core get count
+    send Length { value = words } to lists get count
     if count.value < 1 or count.value > 8
         return Words { ok = false, items = [] }
     loop word over words
-        emit Length { value = word } to core get size
+        send Length { value = word } to strs get size
         if size.value > 200
             return Words { ok = false, items = [] }
     return Words { ok = true, items = words }
 
-PrefixList { items } =>
+PrefixList { items ∈ Any } =>
     if items = null
         return Prefixes { ok = true, items = [] }
     if items ∉ Array
         return Prefixes { ok = false, items = [] }
-    emit Length { value = items } to core get count
+    send Length { value = items } to lists get count
     if count.value > 32
         return Prefixes { ok = false, items = [] }
     kept = []
     loop one over items
-        emit PrefixWords { text = one } to this get words
+        send PrefixWords { text = one } to this get words
         if not words.ok
             return Prefixes { ok = false, items = [] }
         kept += [words.items]
     return Prefixes { ok = true, items = kept }
 
-AddGrant { session, request } =>
+AddGrant { session ∈ Session, request ∈ Object } =>
     if not session.approvals
-        emit Fail { status = 403, error = "approvals_not_allowed", message = "this client attached without control capability" } to this get denied
+        send Fail { status = 403, error = "approvals_not_allowed", message = "this client attached without control capability" } to this get denied
         return denied
     if user_id = "0"
-        emit Fail { status = 403, error = "root_refused", message = "grants are refused for root: every granted command would run with root's rights" } to this get as_root
+        send Fail { status = 403, error = "root_refused", message = "grants are refused for root: every granted command would run with root's rights" } to this get as_root
         return as_root
     if credential = "" or account_email = "" or device_id = ""
-        emit Fail { status = 409, error = "not_paired", message = "pair or enroll this computer before granting work" } to this get unpaired
+        send Fail { status = 409, error = "not_paired", message = "pair or enroll this computer before granting work" } to this get unpaired
         return unpaired
     root = request.root
     if root ∉ String or root = "" or root[0, 1) ≠ "/"
-        emit Fail { status = 400, error = "invalid_root", message = "the project directory must be an absolute path" } to this get relative
+        send Fail { status = 400, error = "invalid_root", message = "the project directory must be an absolute path" } to this get relative
         return relative
-    emit Run { command = "realpath", args = ["-e", "--", root] } to proc get resolved
+    send Run { command = "realpath", args = ["-e", "--", root] } to proc get resolved
     if resolved ∈ Exception or not resolved.success
-        emit Fail { status = 400, error = "invalid_root", message = "the project directory does not exist" } to this get missing_root
+        send Fail { status = 400, error = "invalid_root", message = "the project directory does not exist" } to this get missing_root
         return missing_root
-    emit Trim { value = resolved.stdout } to strs get real_root
-    emit Run { command = "test", args = ["-d", real_root.value] } to proc get is_dir
+    send Trim { value = resolved.stdout } to strs get real_root
+    send Run { command = "test", args = ["-d", real_root.value] } to proc get is_dir
     if is_dir ∈ Exception or not is_dir.success
-        emit Fail { status = 400, error = "invalid_root", message = "the project path is not a directory" } to this get not_dir
+        send Fail { status = 400, error = "invalid_root", message = "the project path is not a directory" } to this get not_dir
         return not_dir
     minutes = 480
     if request.minutes ≠ null
         if request.minutes ∉ Number or request.minutes < 1 or request.minutes > 43200
-            emit Fail { status = 400, error = "bad_request", message = "minutes must be between 1 and 43200 (30 days)" } to this get bad_minutes
+            send Fail { status = 400, error = "bad_request", message = "minutes must be between 1 and 43200 (30 days)" } to this get bad_minutes
             return bad_minutes
         minutes = request.minutes
     timeout = 60
     if request.timeout_seconds ≠ null
         if request.timeout_seconds ∉ Number or request.timeout_seconds < 1 or request.timeout_seconds > 180
-            emit Fail { status = 400, error = "bad_request", message = "timeout_seconds must be between 1 and 180" } to this get bad_timeout
+            send Fail { status = 400, error = "bad_request", message = "timeout_seconds must be between 1 and 180" } to this get bad_timeout
             return bad_timeout
         timeout = request.timeout_seconds
-    emit PrefixList { items = request.run } to this get run
-    emit PrefixList { items = request.ask } to this get ask
+    send PrefixList { items = request.run } to this get run
+    send PrefixList { items = request.ask } to this get ask
     if not run.ok or not ask.ok
-        emit Fail { status = 400, error = "bad_request", message = "run and ask are lists of up to 32 commands of 1 to 8 words" } to this get bad_prefix
+        send Fail { status = 400, error = "bad_request", message = "run and ask are lists of up to 32 commands of 1 to 8 words" } to this get bad_prefix
         return bad_prefix
     if run.items = [] and ask.items = []
-        emit Fail { status = 400, error = "bad_request", message = "grant at least one command" } to this get empty
+        send Fail { status = 400, error = "bad_request", message = "grant at least one command" } to this get empty
         return empty
-    emit Length { value = grants } to core get held
+    send Length { value = grants } to lists get held
     if held.value ≥ 16
-        emit Fail { status = 409, error = "too_many_grants", message = "this computer holds 16 grants; revoke one first" } to this get crowded
+        send Fail { status = 409, error = "too_many_grants", message = "this computer holds 16 grants; revoke one first" } to this get crowded
         return crowded
     | Tools the grant names but this machine lacks are recorded, so Mike is
     | told "not installed" instead of sending a step that cannot start.
@@ -2125,39 +2228,39 @@ AddGrant { session, request } =>
         loop one over missing
             if one = tool, known = true
         if not known
-            emit Run { command = "sh", args = ["-c", "command -v -- \"\$1\" >/dev/null 2>&1", "mike-grant", tool] } to proc get found
+            send Run { command = "sh", args = ["-c", "command -v -- \"\$1\" >/dev/null 2>&1", "mike-grant", tool] } to proc get found
             if found ∈ Exception or not found.success, missing += [tool]
-    emit RandomToken to this get token
+    send RandomToken to this get token
     if token ∉ Token
-        emit Fail { status = 503, error = "no_random_source", message = "could not name the grant" } to this get no_id
+        send Fail { status = 503, error = "no_random_source", message = "could not name the grant" } to this get no_id
         return no_id
-    emit Timestamp to core get now
+    send Timestamp to core get now
     grant = { id = "g" + token.value[0, 12), owner = account_email, device_id = device_id, root = real_root.value, run = run.items, ask = ask.items, created_at = now.value, expires_at = now.value + minutes * 60, timeout_seconds = timeout, missing = missing }
     grants += [grant]
-    emit SaveGrants to this get saved
+    send SaveGrants to this get saved
     if saved ∉ Written
-        emit Note { text = "The grant could not be saved privately; it lasts until this service stops." } to this
-    emit Note { text = "Grant " + grant.id + " added for " + grant.root + "." } to this
-    emit Notice { text = "grant " + grant.id + " added for " + grant.root + " (" + minutes + " min)" } to this
+        send Note { text = "The grant could not be saved privately; it lasts until this service stops." } to this
+    send Note { text = "Grant " + grant.id + " added for " + grant.root + "." } to this
+    send Notice { text = "grant " + grant.id + " added for " + grant.root + " (" + minutes + " min)" } to this
     return Answer { status = 200, value = { grant = grant } }
 
-RevokeGrantLocally { session, request } =>
+RevokeGrantLocally { session ∈ Session, request ∈ Object } =>
     if not session.approvals
-        emit Fail { status = 403, error = "approvals_not_allowed", message = "this client attached without control capability" } to this get denied
+        send Fail { status = 403, error = "approvals_not_allowed", message = "this client attached without control capability" } to this get denied
         return denied
     known = false
     loop grant over grants
         if grant.id = request.grant_id, known = true
     if not known
-        emit Fail { status = 404, error = "unknown_grant", message = "no such grant on this computer" } to this get unknown
+        send Fail { status = 404, error = "unknown_grant", message = "no such grant on this computer" } to this get unknown
         return unknown
-    emit DropGrants { ids = [request.grant_id], why = "revoked on this computer" } to this
+    send DropGrants { ids = [request.grant_id], why = "revoked on this computer" } to this
     return Answer { status = 200, value = { revoked = true } }
 
 | Removing a grant also stops a command running under it; the result says
 | it was stopped. The gateway is told on the next heartbeat (the grant is
 | no longer advertised); while it cannot be reached nothing new arrives.
-DropGrants { ids, why } =>
+DropGrants { ids ∈ Array of Any, why ∈ String } =>
     kept = []
     dropped = []
     loop grant over grants
@@ -2169,19 +2272,19 @@ DropGrants { ids, why } =>
     if dropped = []
         return NothingDropped
     grants = kept
-    emit SaveGrants to this
+    send SaveGrants to this
     loop one over dropped
-        emit Note { text = "Grant " + one + " was " + why + "." } to this
+        send Note { text = "Grant " + one + " was " + why + "." } to this
         if work ≠ null and work.grant_id = one and work.stage = "running"
             work = work + { stop_requested = true }
-            emit StopWorker { force = false } to this
-    emit Notice { text = "grant removed: " + why } to this
+            send StopWorker { force = false } to this
+    send Notice { text = "grant removed: " + why } to this
     return GrantsDropped
 
 | What the gateway is told: active grants of this owner and device. Expired
 | ones are pruned here, so expiry holds even without the gateway.
 AdvertisedGrants =>
-    emit Timestamp to core get now
+    send Timestamp to core get now
     kept = []
     shown = []
     loop grant over grants
@@ -2191,14 +2294,14 @@ AdvertisedGrants =>
                 shown += [{ id = grant.id, root = grant.root, run = grant.run, ask = grant.ask, expires_at = grant.expires_at, missing = grant.missing, timeout_seconds = grant.timeout_seconds }]
     if kept ≠ grants
         grants = kept
-        emit SaveGrants to this
-        emit Note { text = "An expired grant was removed." } to this
+        send SaveGrants to this
+        send Note { text = "An expired grant was removed." } to this
     return Advertised { items = shown }
 
-Covers { prefixes, argv } =>
-    emit Length { value = argv } to core get argc
+Covers { prefixes ∈ Array of Array of String, argv ∈ Array of String } =>
+    send Length { value = argv } to lists get argc
     loop prefix over prefixes
-        emit Length { value = prefix } to core get words
+        send Length { value = prefix } to lists get words
         if words.value ≤ argc.value and argv[0, words.value) = prefix
             return Covered { yes = true }
     return Covered { yes = false }
@@ -2206,7 +2309,7 @@ Covers { prefixes, argv } =>
 | The local decision for one delivered step, made from this machine's own
 | grant, never from what the gateway says about it. The directory is
 | resolved here (symlinks, `..`) and must stay inside the grant's root.
-GrantCheck { grant_id, argv, cwd, confirmed } =>
+GrantCheck { grant_id ∈ String, argv ∈ Array of String, cwd ∈ String, confirmed ∈ Boolean } =>
     found = null
     loop grant over grants
         if grant.id = grant_id, found = grant
@@ -2214,11 +2317,11 @@ GrantCheck { grant_id, argv, cwd, confirmed } =>
         return GrantRefuses { reason = "there is no grant " + grant_id + " here" }
     if found.owner ≠ account_email or found.device_id ≠ device_id
         return GrantRefuses { reason = "the grant belongs to another owner or device" }
-    emit Timestamp to core get now
+    send Timestamp to core get now
     if now.value ≥ found.expires_at
         return GrantRefuses { reason = "the grant expired" }
-    emit Covers { prefixes = found.run, argv = argv } to this get runs
-    emit Covers { prefixes = found.ask, argv = argv } to this get asks
+    send Covers { prefixes = found.run, argv = argv } to this get runs
+    send Covers { prefixes = found.ask, argv = argv } to this get asks
     if not runs.yes and not asks.yes
         return GrantRefuses { reason = "`" + argv[0] + "` with these arguments is not granted" }
     if not runs.yes and not confirmed
@@ -2226,17 +2329,17 @@ GrantCheck { grant_id, argv, cwd, confirmed } =>
     loop tool over found.missing
         if tool = argv[0]
             return GrantRefuses { reason = "`" + tool + "` is not installed here" }
-    emit Run { command = "realpath", args = ["-e", "--", cwd] } to proc get resolved
+    send Run { command = "realpath", args = ["-e", "--", cwd] } to proc get resolved
     if resolved ∈ Exception or not resolved.success
         return GrantRefuses { reason = "the working directory does not exist" }
-    emit Trim { value = resolved.stdout } to strs get real
-    emit Run { command = "test", args = ["-d", real.value] } to proc get is_dir
+    send Trim { value = resolved.stdout } to strs get real
+    send Run { command = "test", args = ["-d", real.value] } to proc get is_dir
     if is_dir ∈ Exception or not is_dir.success
         return GrantRefuses { reason = "the working directory is not a directory" }
     inside = real.value = found.root or found.root = "/"
     if not inside
-        emit Length { value = real.value } to core get real_size
-        emit Length { value = found.root } to core get root_size
+        send Length { value = real.value } to strs get real_size
+        send Length { value = found.root } to strs get root_size
         if real_size.value > root_size.value + 1
             inside = real.value[0, root_size.value + 1) = found.root + "/"
     if not inside
@@ -2244,31 +2347,31 @@ GrantCheck { grant_id, argv, cwd, confirmed } =>
     return GrantAllows { cwd = real.value, timeout = found.timeout_seconds }
 
 | Delivered-task ids this service has received, kept across restarts.
-SeenBefore { id } =>
+SeenBefore { id ∈ String } =>
     loop one over seen_tasks
         if one = id
             return Seen { yes = true }
     seen_tasks += [id]
-    emit Length { value = seen_tasks } to core get count
+    send Length { value = seen_tasks } to lists get count
     if count.value > 64
         seen_tasks = seen_tasks[count.value - 64, length)
-    emit Stringify { value = seen_tasks } to json get text
-    emit WritePrivate { path = state_dir + "/seen", text = text.value } to this
+    send Stringify { value = seen_tasks } to json get text
+    send WritePrivate { path = state_dir + "/seen", text = text.value } to this
     return Seen { yes = false }
 
 | Only the original registered editor session can report/close editor work.
-EditorRelay { session, request, close } =>
+EditorRelay { session ∈ Session, request ∈ Object, close ∈ Boolean } =>
     binding = ""
     loop one over turns
-        if one.turn_id = request.turn_id and one.session = session.id and one.editor ∈ Object, binding = one.editor.binding
+        if one.turn_id = request.turn_id and one.session = session.id and one.editor ≠ null, binding = one.editor.binding
     if binding = ""
-        emit Fail { status = 403, error = "editor_unavailable", message = "this session does not own that editor" } to this get refused
+        send Fail { status = 403, error = "editor_unavailable", message = "this session does not own that editor" } to this get refused
         return refused
-    particle = EditorResult { turn_id = request.turn_id, binding = binding, editor_request_id = request.id, editor_result = request.result }
+    particle ∈ Particle = EditorResult { turn_id = request.turn_id, binding = binding, editor_request_id = request.id, editor_result = request.result }
     if close, particle = EditorClosed { turn_id = request.turn_id, binding = binding }
-    emit ApiCall { app = "mike", particle = Impulse { token = account_token, particle = particle } } to this get answer
+    send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = particle } } to this get answer
     if answer ∉ EditorAcknowledged and answer ∉ EditorClosed
-        emit Fail { status = 409, error = "stale_editor_request", message = "the editor operation was not acknowledged; do not replay the edit" } to this get stale
+        send Fail { status = 409, error = "stale_editor_request", message = "the editor operation was not acknowledged; do not replay the edit" } to this get stale
         return stale
     if close
         kept = []
@@ -2278,8 +2381,8 @@ EditorRelay { session, request, close } =>
         turns = kept
     return Answer { status = 200, value = { acknowledged = true } }
 
-EndEditorSession { id } =>
+EndEditorSession { id ∈ String } =>
     loop one over turns
         if one.session = id and one.editor ∈ Object and account_token ≠ ""
-            emit ApiCall { app = "mike", particle = Impulse { token = account_token, particle = EditorClosed { turn_id = one.turn_id, binding = one.editor.binding } } } to this
+            send ApiCall { app = "mike", particle = Impulse { token = account_token, particle = EditorClosed { turn_id = one.turn_id, binding = one.editor.binding } } } to this
     return Closed
