@@ -65,27 +65,27 @@ class ServicePackageTest(unittest.TestCase):
         [code] = [line for line in info if line.startswith("requires=")]
         # The same range the launcher enforces, satisfied beside a newer
         # active Code (an exact binding), never by replacing it.
-        self.assertTrue(code.startswith("requires=code >=2.12.1 <2.15.0 pin=v2.14.5 "), code)
+        self.assertTrue(code.startswith("requires=code >=3.0.0 <4.0.0 pin=v3.0.0 "), code)
         self.assertIn(" bind=exact", code)
         launcher = (self.package / "mike-service").read_text()
-        self.assertIn("Code >= 2.12.1 and < 2.15.0", launcher)
+        self.assertIn("Code >= 3.0.0 and < 4.0.0", launcher)
         self.assertNotIn("webkit", "\n".join(info).lower())
 
     def test_code_requirement_is_checked_not_guessed(self):
         with tempfile.TemporaryDirectory() as temporary:
             area = Path(temporary)
             version = self.launch(self.package, area, "--version")
-            self.assertIn("Code >= 2.12.1 < 2.15.0", version.stdout)
+            self.assertIn("Code >= 3.0.0 < 4.0.0", version.stdout)
             fake = area / "code"
-            for reported in ("Code v2.16.0", "Code v2.12.0", "Code v3.0.0", "not code"):
+            for reported in ("Code v2.16.0", "Code v2.41.2", "Code v4.0.0", "not code"):
                 fake.write_text(f"#!/bin/sh\necho '{reported}'\n")
                 fake.chmod(0o755)
                 refused = self.launch(self.package, area, "run", MIKE_SERVICE_CODE_BIN=str(fake))
                 self.assertEqual(refused.returncode, 1, reported)
-                self.assertIn("is not Code >= 2.12.1 and < 2.15.0", refused.stderr, reported)
+                self.assertIn("is not Code >= 3.0.0 and < 4.0.0", refused.stderr, reported)
             missing = self.launch(self.package, area, "run")
             self.assertEqual(missing.returncode, 1)
-            self.assertIn("needs Code >= 2.12.1 and < 2.15.0", missing.stderr)
+            self.assertIn("needs Code >= 3.0.0 and < 4.0.0", missing.stderr)
 
     def test_cdlvsm_layout_uses_installed_code_only_when_compatible(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -108,7 +108,9 @@ class ServicePackageTest(unittest.TestCase):
                                        stdout=log, stderr=subprocess.STDOUT)
             try:
                 deadline = time.monotonic() + 15
-                while time.monotonic() < deadline and not (area / "run/endpoint").exists():
+                # The line comes last, after the endpoint: waiting for the
+                # endpoint alone could stop the service between the two.
+                while time.monotonic() < deadline and "ready for local clients" not in (area / "run.log").read_text():
                     time.sleep(0.1)
                 self.assertTrue((area / "run/endpoint").exists(), "the installed-layout service did not start")
             finally:
@@ -126,9 +128,9 @@ class ServicePackageTest(unittest.TestCase):
             current.mkdir(parents=True)
             (current / "code").write_text("#!/bin/sh\necho 'Code v2.16.0'\n")
             (current / "code").chmod(0o755)
-            side = area / "packages/code/v2.14.0"
+            side = area / "packages/code/v3.0.0"
             side.mkdir()
-            (side / "code").write_text("#!/bin/sh\necho 'Code v2.14.0'\nexit 7\n")
+            (side / "code").write_text("#!/bin/sh\necho 'Code v3.0.0'\nexit 7\n")
             (side / "code").chmod(0o755)
             (installed / ".cdlvsm-deps").mkdir()
             (installed / ".cdlvsm-deps/code").symlink_to(side)
@@ -139,7 +141,7 @@ class ServicePackageTest(unittest.TestCase):
             (side / "code").write_text("#!/bin/sh\necho 'Code v2.15.0'\n")
             refused = self.launch(installed, area, "run")
             self.assertEqual(refused.returncode, 1)
-            self.assertIn("needs Code >= 2.12.1 and < 2.15.0", refused.stderr)
+            self.assertIn("needs Code >= 3.0.0 and < 4.0.0", refused.stderr)
 
     def test_lifecycle_without_desktop(self):
         with tempfile.TemporaryDirectory() as temporary:

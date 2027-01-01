@@ -175,9 +175,9 @@ exact-file dialogs. A terminal client of the service is separate work.
 
 ## Develop and verify
 
-The service's modules are pinned to Code 2.12.1 releases (module ABI 1):
-its launcher accepts only Code ≥ 2.12.1 and < 2.15.0 (`MIKE_SERVICE_CODE_BIN`
-or CDLVSM's installed Code) and refuses anything else. Develop with 2.14.x.
+The service's modules are pinned to Code 3.0.0 releases (module ABI 2):
+its launcher accepts only Code ≥ 3.0.0 and < 4.0.0 (`MIKE_SERVICE_CODE_BIN`
+or CDLVSM's installed Code) and refuses anything else. Develop with 3.x.
 `tools/package.py --service-only <version> <out>` stages the service as its
 own package, with no Desktop UI; `tools/package.py <version> <out>` stages the
 Desktop window, which declares the service as a CDLVSM dependency instead of

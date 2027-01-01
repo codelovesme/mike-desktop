@@ -43,16 +43,14 @@ installed service.
   exits 1 with a `mike-service: not started: …` line when it refuses to
   start (another instance, a non-private directory, a bad setting, an
   incompatible Code), and otherwise runs until stopped.
-- Code: the bundled modules are Code 2.12.1 releases (module ABI 1). The
+- Code: the bundled modules are Code 3.0.0 releases (module ABI 2). The
   launcher uses `MIKE_SERVICE_CODE_BIN` if set, else the Code CDLVSM
   resolved for this package (`.cdlvsm-deps/code`), else CDLVSM's active
   `../../code/current/code`, and in each case only if `--version` reports
-  **≥ 2.12.1 and < 2.15.0**; otherwise it exits 1 naming the requirement.
-  It never falls back to other interpreters. Verified: the staged package
-  serves under Code 2.12.1, 2.13.0, 2.14.0, 2.14.1, 2.14.3, 2.14.4 and
-  2.14.5; Code 2.15+ refuses the modules. (A source checkout resolves
-  modules differently under 2.12.x; develop with 2.14.x.) Moving to Code
-  2.15+ means repinning the service's modules and this range together.
+  **≥ 3.0.0 and < 4.0.0**; otherwise it exits 1 naming the requirement.
+  It never falls back to other interpreters. Code 2 does not read the
+  service's program, and refuses the modules. Moving to another module ABI
+  means repinning the service's modules and this range together.
 - Settings, from the environment or the unit's environment file
   (`~/.config/mike-service/environment`): `MIKE_SERVICE_HOST_URL`
   (`https://apps.codeloves.me` or `http://127.0.0.1:<port>`),
@@ -81,7 +79,7 @@ Both packages carry `cdlvsm-package.info` (format in CDLVSM's
 ```text
 # mike-service
 format=1
-requires=code >=2.12.1 <2.15.0 pin=v2.14.5 sha256=<code-v2.14.5 archive> bind=exact
+requires=code >=3.0.0 <4.0.0 pin=v3.0.0 sha256=<code-v3.0.0 archive> bind=exact
 system=python3
 service=mike-service
 
@@ -91,11 +89,9 @@ requires=mike-service >=<v> <<major>.<minor+1>.0 pin=<v>
 system=webkitgtk document-portal
 ```
 
-- The service's Code is an **exact** binding: with a newer Code active
-  (2.16 today) CDLVSM installs 2.14.5 beside it, or reuses an installed
-  2.12.1–2.14.x, and links it as `.cdlvsm-deps/code`. The active Code and
-  what uses it are not touched. Moving to Code 2.15+ means repinning the
-  modules, this requirement and the launcher's check together.
+- The service's Code is an **exact** binding: with another Code active
+  CDLVSM installs 3.0.0 beside it, or reuses an installed 3.x, and links it
+  as `.cdlvsm-deps/code`. The active Code and what uses it are not touched.
 - `service=mike-service` is the generic service contract: CDLVSM runs
   `install-unit` after install/upgrade (then `restart` if it was running)
   and `stop`/`uninstall-unit` before removal. It does not start the service

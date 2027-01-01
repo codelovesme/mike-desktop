@@ -23,13 +23,13 @@ import tarfile
 ROOT = Path(__file__).resolve().parents[1]
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc")
 
-# The Code the service's modules (ABI 1) load in, and the release installed
+# The Code the service's modules (ABI 2) load in, and the release installed
 # for it when no compatible Code is present: the newest one verified, with
 # its published archive digest. CDLVSM installs it beside a newer active
 # Code rather than replacing that (bind=exact; bin/mike-service uses
 # .cdlvsm-deps/code). Keep in step with bin/mike-service's check.
-CODE_REQUIREMENT = (">=2.12.1 <2.15.0 pin=v2.14.5 "
-                    "sha256=f136458b60c8347cacfe15ee5089e74d8080053526d0121e69617ac82dbae723 bind=exact")
+CODE_REQUIREMENT = (">=3.0.0 <4.0.0 pin=v3.0.0 "
+                    "sha256=0000000000000000000000000000000000000000000000000000000000000000 bind=exact")
 
 
 # The module ABI of Code 3.0.

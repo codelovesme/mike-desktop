@@ -9,7 +9,7 @@ import json,os
 from pathlib import Path
 import runpy,secrets,subprocess,sys,tempfile
 ROOT=Path(__file__).resolve().parents[1];APPS=ROOT.parent/'my-euglena-apps'
-os.environ.setdefault('CODE_BIN',str(Path.home()/'.local/share/cdlvsm/packages/code/v2.14.5/code'))
+os.environ.setdefault('CODE_BIN',str(Path.home()/'.local/share/cdlvsm/packages/code/v3.0.0/code'))
 h=runpy.run_path(str(ROOT/'tools/service-e2e.py'));api,until,Service=(h[k] for k in ('api','until','Service'))
 
 JS=r'''

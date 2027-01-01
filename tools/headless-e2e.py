@@ -11,7 +11,7 @@ same particles the page and the model send.
 
   STACK_DIR         default /var/tmp/m160/stack
   E2E_AREA          default /var/tmp/m160/e2e (state, runtime, project; removed)
-  MIKE_SERVICE_CODE_BIN   Code for the service (default CDLVSM's 2.14.5)
+  MIKE_SERVICE_CODE_BIN   Code for the service (default CDLVSM's 3.0.0)
   MIKE_E2E_ONLY=a,b       run only these scenarios (setup always runs)
 
 Prints one line per check and a summary; never prints a credential, token
@@ -38,7 +38,7 @@ APPS = ROOT.parent / "my-euglena-apps"
 STACK = json.loads((Path(os.environ.get("STACK_DIR", "/var/tmp/m160/stack")) / "stack.json").read_text())
 WEB = STACK["web"]
 AREA = Path(os.environ.get("E2E_AREA", "/var/tmp/m160/e2e"))
-CODE = os.environ.get("MIKE_SERVICE_CODE_BIN", str(Path.home() / ".local/share/cdlvsm/packages/code/v2.14.5/code"))
+CODE = os.environ.get("MIKE_SERVICE_CODE_BIN", str(Path.home() / ".local/share/cdlvsm/packages/code/v3.0.0/code"))
 ONLY = {one for one in os.environ.get("MIKE_E2E_ONLY", "").split(",") if one}
 sys.path.insert(0, str(ROOT / "client"))
 import mike_service  # noqa: E402
