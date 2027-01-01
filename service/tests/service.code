@@ -11,14 +11,14 @@ link "../.code/modules/json.so" as json
 link "../.code/modules/strings.so" as strs
 link "../.code/modules/arrays.so" as lists
 link "../.code/modules/env.so" as system_env
-link "../src/files.gene.code"
-link "../src/companion.gene.code"
+link "../src/files.gene.code" as files_gene
+link "../src/companion.gene.code" as companion_gene
 
 | A client's answer as the tests read it: the whole of it, and its state and
 | work (empty when there is none).
 Call { method ∈ String, path ∈ String, body ∈ String, bearer ∈ Any, extra ∈ Object } =>
     headers = { host = "127.0.0.1:40123", "x-mike-protocol" = "1", authorization = "Bearer " + (bearer as String) } + extra
-    send Request { method = method, path = path, body = body, headers = headers } to this get answered
+    send Request { method = method, path = path, body = body, headers = headers } to companion_gene get answered
     send Parse { text = answered.body } to json get parsed
     value = parsed.value as Object
     state ∈ Object = {}
@@ -69,7 +69,7 @@ send Respond { command = "pwd", arg = "", stdout = "/svc\n", code = 0 } to proc
 send Respond { command = "sh", arg = "", stdout = "4242\n", code = 0 } to proc
 send Respond { command = "uname", arg = "", stdout = "testhost\n", code = 0 } to proc
 send Respond { command = "cat", arg = "", stdout = "", code = 1 } to proc
-send StartService to this get started
+send StartService to companion_gene get started
 assert started ∈ ServiceStarted
 key = "aaaaaaaabbbbccccdddd00000000000111111111222233334444555555555555"
 send Ran to proc get boot
@@ -83,10 +83,10 @@ assert published
 
 | A wrong uid or a group-readable directory refuses to start.
 send Respond { command = "stat", arg = "", stdout = "directory:1001:700\n", code = 0 } to proc
-send Configure to this get foreign
+send Configure to companion_gene get foreign
 assert foreign ∈ NotConfigured
 send Respond { command = "stat", arg = "", stdout = "directory:1000:750\n", code = 0 } to proc
-send Configure to this get shared
+send Configure to companion_gene get shared
 assert shared ∈ NotConfigured
 send Respond { command = "stat", arg = "", stdout = "directory:1000:700\n", code = 0 } to proc
 send Ran to proc get inspected
@@ -94,11 +94,11 @@ modified = false
 loop one over inspected.items
     if one.command = "chmod" or one.command = "mkdir", modified = true
 assert not modified
-send AllowedHost { url = "http://127.0.0.1:8923" } to this get loopback
+send AllowedHost { url = "http://127.0.0.1:8923" } to companion_gene get loopback
 assert loopback.ok
-send AllowedHost { url = "http://127.0.0.1:8923/evil" } to this get pathed
+send AllowedHost { url = "http://127.0.0.1:8923/evil" } to companion_gene get pathed
 assert not pathed.ok
-send AllowedHost { url = "https://apps.codeloves.me.evil.test" } to this get lookalike
+send AllowedHost { url = "https://apps.codeloves.me.evil.test" } to companion_gene get lookalike
 assert not lookalike.ok
 
 | ---- Refusals before any session exists ----
@@ -156,7 +156,7 @@ assert not token_seen.yes
 
 send Reply { body = "{\"_class\":\"DeviceOnline\",\"device_id\":\"dev-1\",\"at\":2}" } to http
 send Reply { body = "{\"_class\":\"TerminalStep\",\"id\":\"step-1\",\"argv\":[\"pwd\"],\"cwd\":\"/tmp\",\"device_id\":\"dev-1\"}" } to http
-send ServiceTick to this
+send ServiceTick to companion_gene
 send Call { method = "GET", path = "/v1/state", body = "", bearer = watch, extra = {} } to this get watched
 assert watched.work.id = "step-1"
 assert watched.work.approval_id = ""
@@ -228,7 +228,7 @@ assert termed
 send Alive { alive = false, code = 0 } to proc
 send Respond { command = "cat", arg = "--", stdout = "{\"state\":\"cancelled\"}", code = 0 } to proc
 send Reply { body = "{\"_class\":\"TaskCompleted\",\"id\":\"step-1\",\"replayed\":false}" } to http
-send WorkerTick { id = "step-1" } to this
+send WorkerTick { id = "step-1" } to companion_gene
 send LastPost to this get reported
 assert reported.particle._class = "CompleteTerminalStep"
 assert reported.particle.id = "step-1"
@@ -246,7 +246,7 @@ assert activity[length - 1].state = "cancelled"
 send Alive { alive = true, code = null } to proc
 send Reply { body = "{\"_class\":\"DeviceOnline\",\"device_id\":\"dev-1\",\"at\":2}" } to http
 send Reply { body = "{\"_class\":\"TerminalStep\",\"id\":\"step-wide\",\"argv\":[\"cat\",\"wide.txt\"],\"cwd\":\"/tmp\",\"device_id\":\"dev-1\"}" } to http
-send ServiceTick to this
+send ServiceTick to companion_gene
 send Call { method = "GET", path = "/v1/state", body = "", bearer = ada, extra = {} } to this get wide_task
 wide_approval = wide_task.work.approval_id
 send Call { method = "POST", path = "/v1/approvals/answer", body = "{\"approval_id\":\"$wide_approval\",\"decision\":\"approve\"}", bearer = ada, extra = {} } to this get wide_started
@@ -260,7 +260,7 @@ send Stringify { value = { state = "completed", exit_code = 0, stdout = wide, st
 send Alive { alive = false, code = 0 } to proc
 send Respond { command = "cat", arg = "--", stdout = wide_result.value, code = 0 } to proc
 send Reply { body = "{\"_class\":\"TaskCompleted\",\"id\":\"step-wide\",\"replayed\":false}" } to http
-send WorkerTick { id = "step-wide" } to this
+send WorkerTick { id = "step-wide" } to companion_gene
 send LastPost to this get wide_report
 assert wide_report.particle.id = "step-wide"
 assert wide_report.particle.stdout = wide
@@ -271,16 +271,16 @@ send Respond { command = "cat", arg = "--", stdout = "", code = 1 } to proc
 send Call { method = "POST", path = "/v1/detach", body = "{}", bearer = ada, extra = {} } to this
 send Reply { body = "{\"_class\":\"DeviceOnline\",\"device_id\":\"dev-1\",\"at\":3}" } to http
 send Reply { body = "{\"_class\":\"TerminalStep\",\"id\":\"step-2\",\"argv\":[\"rm\",\"-rf\",\"/tmp/x\"],\"cwd\":\"/tmp\",\"device_id\":\"dev-1\"}" } to http
-send ServiceTick to this
+send ServiceTick to companion_gene
 send Call { method = "GET", path = "/v1/state", body = "", bearer = watch, extra = {} } to this get unattended
 assert unattended.work.id = "step-2"
 assert unattended.value.approval_clients = 0
 send Timestamp to core get later
-send AdvanceWork { now = later.value + 100 } to this
+send AdvanceWork { now = later.value + 100 } to companion_gene
 send Call { method = "GET", path = "/v1/state", body = "", bearer = watch, extra = {} } to this get still_waiting
 assert still_waiting.work.stage = "awaiting_approval"
 send Reply { body = "{\"_class\":\"TaskCompleted\",\"id\":\"step-2\",\"replayed\":false}" } to http
-send AdvanceWork { now = later.value + 300 } to this
+send AdvanceWork { now = later.value + 300 } to companion_gene
 send LastPost to this get expired
 assert expired.particle.id = "step-2"
 assert expired.particle.state = "cancelled"
@@ -296,7 +296,7 @@ send Call { method = "POST", path = "/v1/attach", body = attach_body, bearer = k
 filer_token = filer.value.session_token
 send Reply { body = "{\"_class\":\"DeviceOnline\",\"device_id\":\"dev-1\",\"at\":6}" } to http
 send Reply { body = "{\"_class\":\"InterfaceTask\",\"id\":\"file-1\",\"goal\":\"open /etc/shadow and invoice\",\"device_id\":\"dev-1\"}" } to http
-send ServiceTick to this
+send ServiceTick to companion_gene
 send Call { method = "GET", path = "/v1/state", body = "", bearer = filer_token, extra = {} } to this get file_task
 assert file_task.work.kind = "file"
 assert file_task.work.goal = "open /etc/shadow and invoice"
@@ -326,7 +326,7 @@ assert no_opener.items = []
 
 send Reply { body = "{\"_class\":\"DeviceOnline\",\"device_id\":\"dev-1\",\"at\":7}" } to http
 send Reply { body = "{\"_class\":\"InterfaceTask\",\"id\":\"file-2\",\"goal\":\"open the invoice\",\"device_id\":\"dev-1\"}" } to http
-send ServiceTick to this
+send ServiceTick to companion_gene
 send Call { method = "GET", path = "/v1/state", body = "", bearer = filer_token, extra = {} } to this get file_two
 second_search = file_two.work.approval_id
 send Say { stdout = "/tmp/allowed/invoice.pdf\n" } to proc
@@ -343,7 +343,7 @@ assert opener_count.value = 1
 assert openers.items[0].args = ["/svc/adapters/secure_open.py", "/tmp/allowed", "/tmp/allowed/invoice.pdf"]
 send Alive { alive = false, code = 0 } to proc
 send Reply { body = "{\"_class\":\"TaskCompleted\",\"id\":\"file-2\",\"replayed\":false}" } to http
-send WorkerTick { id = "file-2" } to this
+send WorkerTick { id = "file-2" } to companion_gene
 send LastPost to this get opened_report
 assert opened_report.particle.outcome = "opened"
 assert opened_report.particle.detail = "/tmp/allowed/invoice.pdf"
@@ -511,7 +511,7 @@ assert replayed_speech.status = 403
 
 send Reply { body = "{\"_class\":\"DeviceOnline\",\"device_id\":\"dev-1\",\"at\":4}" } to http
 send Reply { body = "{\"_class\":\"TerminalStep\",\"id\":\"step-3\",\"argv\":[\"sleep\",\"30\"],\"cwd\":\"/tmp\",\"device_id\":\"dev-1\"}" } to http
-send ServiceTick to this
+send ServiceTick to companion_gene
 send Alive { alive = true, code = null } to proc
 send Call { method = "GET", path = "/v1/state", body = "", bearer = asker_token, extra = {} } to this get third_task
 third_approval = third_task.work.approval_id
@@ -556,7 +556,7 @@ assert old_turn.status = 404
 bob = switched.value.session_token
 send Alive { alive = false, code = 0 } to proc
 send Reply { body = "{\"_class\":\"Forbidden\",\"reason\":\"device credentials were refused\"}" } to http
-send ServiceTick to this
+send ServiceTick to companion_gene
 send Call { method = "GET", path = "/v1/state", body = "", bearer = bob, extra = {} } to this get revoked_view
 assert revoked_view.value.error = "session_ended"
 assert revoked_view.value.reason = "device_revoked"
@@ -587,22 +587,22 @@ send Respond { command = "/usr/bin/python3", arg = "read", stdout = "{\"version\
 send Respond { command = "cat", arg = fixture_state + "/owner", stdout = "ada@example.test", code = 0 } to proc
 send Respond { command = "cat", arg = fixture_state + "/device_id", stdout = "dev-1", code = 0 } to proc
 send Respond { command = "cat", arg = fixture_state + "/credential", stdout = "secret-credential", code = 0 } to proc
-send LoadAccountSession to this get queued_session
+send LoadAccountSession to companion_gene get queued_session
 assert queued_session ∈ SessionQueued
 send Forget to http
-send MaintainAccount { now = 100 } to this get offline_restore
+send MaintainAccount { now = 100 } to companion_gene get offline_restore
 assert offline_restore ∈ SessionWaiting
 send Posted to http get offline_attempts
 assert offline_attempts.items ≠ []
-send MaintainAccount { now = 110 } to this
+send MaintainAccount { now = 110 } to companion_gene
 send Posted to http get bounded_attempts
 assert bounded_attempts.items = offline_attempts.items
 send Reply { body = "{\"_class\":\"Account\",\"email\":\"ada@example.test\",\"active\":true,\"verified\":true}" } to http
 send Reply { body = "{\"_class\":\"SignedIn\",\"email\":\"ada@example.test\",\"token\":\"restored-token\",\"verified\":true}" } to http
-send MaintainAccount { now = 131 } to this get restored_session
+send MaintainAccount { now = 131 } to companion_gene get restored_session
 assert restored_session ∈ SessionMaintained
 send Reply { body = "{\"_class\":\"SignedIn\",\"email\":\"ada@example.test\",\"token\":\"refreshed-token\",\"verified\":true}" } to http
-send MaintainAccount { now = 4000 } to this
+send MaintainAccount { now = 4000 } to companion_gene
 send Ran to proc get refreshed_store
 stored_refresh = false
 leaked_refresh = false
@@ -616,7 +616,7 @@ loop command over refreshed_store.items
 assert stored_refresh
 assert not leaked_refresh
 send Reply { body = "{\"_class\":\"Denied\",\"reason\":\"expired\"}" } to http
-send MaintainAccount { now = 8000 } to this get expired_session
+send MaintainAccount { now = 8000 } to companion_gene get expired_session
 assert expired_session ∈ SessionRefused
 send Ran to proc get expired_store
 removed_session = false
@@ -625,6 +625,6 @@ loop command over expired_store.items
 assert removed_session
 
 send Respond { command = "/usr/bin/python3", arg = "remove", stdout = "", code = 1 } to proc
-send SignOut { detail = "test storage failure" } to this get failed_signout
+send SignOut { detail = "test storage failure" } to companion_gene get failed_signout
 assert failed_signout ∈ SignOutFailed
 send Respond { command = "/usr/bin/python3", arg = "remove", stdout = "{}", code = 0 } to proc

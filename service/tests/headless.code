@@ -10,14 +10,14 @@ link "../.code/modules/json.so" as json
 link "../.code/modules/strings.so" as strs
 link "../.code/modules/arrays.so" as lists
 link "../.code/modules/env.so" as system_env
-link "../src/files.gene.code"
-link "../src/companion.gene.code"
+link "../src/files.gene.code" as files_gene
+link "../src/companion.gene.code" as companion_gene
 
 | A client's answer as the tests read it: the whole of it, and its state and
 | work (empty when there is none).
 Call { method ∈ String, path ∈ String, body ∈ String, bearer ∈ Any } =>
     headers = { host = "127.0.0.1:40123", "x-mike-protocol" = "1", authorization = "Bearer " + (bearer as String) }
-    send Request { method = method, path = path, body = body, headers = headers } to this get answered
+    send Request { method = method, path = path, body = body, headers = headers } to companion_gene get answered
     send Parse { text = answered.body } to json get parsed
     value = parsed.value as Object
     state ∈ Object = {}
@@ -82,7 +82,7 @@ Deliver { kind ∈ String, step ∈ { id ∈ String, … } } =>
     send Reply { body = "{\"_class\":\"DeviceOnline\",\"device_id\":\"srv-1\",\"at\":5,\"revoked_grants\":[]}" } to http
     send Reply { body = "{\"_class\":\"" + kind + "\"," + body.value[1, length) } to http
     send Reply { body = "{\"_class\":\"TaskCompleted\",\"id\":\"" + step.id + "\",\"replayed\":false}" } to http
-    send ServiceTick to this
+    send ServiceTick to companion_gene
     send Posts to this get sent
     report ∈ Object = {}
     loop one over sent.items
@@ -96,7 +96,7 @@ send Respond { command = "sh", arg = "", stdout = "4242\n", code = 0 } to proc
 send Respond { command = "uname", arg = "", stdout = "buildbox\n", code = 0 } to proc
 send Respond { command = "cat", arg = "", stdout = "", code = 1 } to proc
 send Respond { command = "test", arg = "/usr/local/libexec/mike-root", stdout = "", code = 1 } to proc
-send StartService to this get started
+send StartService to companion_gene get started
 assert started ∈ ServiceStarted
 key = "aaaaaaaabbbbccccdddd00000000000111111111222233334444555555555555"
 
@@ -136,10 +136,10 @@ assert not leaked.yes
 
 | Confirmed by an account the operator did not name: revoked at once.
 send Reply { body = "{\"_class\":\"EnrollmentPending\",\"enrollment_id\":\"en-1\"}" } to http
-send ServiceTick to this
+send ServiceTick to companion_gene
 send Reply { body = "{\"_class\":\"EnrollmentConfirmed\",\"enrollment_id\":\"en-1\",\"device_id\":\"srv-x\",\"owner\":\"mallory@example.test\",\"name\":\"Mike on buildbox\"}" } to http
 send Reply { body = "{\"_class\":\"DeviceRevoked\",\"device_id\":\"srv-x\",\"replayed\":false}" } to http
-send ServiceTick to this
+send ServiceTick to companion_gene
 send Posts to this get refused_posts
 send Classes { posts = refused_posts.items } to this get refused_classes
 assert refused_classes.items = ["Open:PollEnrollment", "Open:PollEnrollment", "Open:RevokeSelf"]
@@ -153,7 +153,7 @@ send Call { method = "POST", path = "/v1/enroll/start", body = "{\"account\":\"a
 send Posts to this get second_begin
 secret = second_begin.items[0].particle.credential as String
 send Reply { body = "{\"_class\":\"EnrollmentConfirmed\",\"enrollment_id\":\"en-2\",\"device_id\":\"srv-1\",\"owner\":\"ada@example.test\",\"name\":\"build server\"}" } to http
-send ServiceTick to this
+send ServiceTick to companion_gene
 send Call { method = "GET", path = "/v1/state", body = "", bearer = view } to this get enrolled
 assert enrolled.value.paired = true
 assert enrolled.value.headless = true
@@ -161,7 +161,7 @@ assert enrolled.value.account = "ada@example.test"
 assert enrolled.value.capabilities = ["terminal", "terminal_modes_v1", "terminal_home_v1"]
 | With mike-root and the server key in place, root steps are offered too.
 send Respond { command = "test", arg = "/usr/local/libexec/mike-root", stdout = "", code = 0 } to proc
-send Capabilities to this get rooted_offer
+send Capabilities to companion_gene get rooted_offer
 assert rooted_offer.items = ["terminal", "terminal_modes_v1", "terminal_home_v1", "terminal_root_v1"]
 assert enrolled.enrollment.state = "confirmed"
 send Stringify { value = enrolled.value } to json get enrolled_text
@@ -227,7 +227,7 @@ assert busy.work.approval_id = ""
 send Alive { alive = false, code = 0 } to proc
 send Respond { command = "cat", arg = "--", stdout = "{\"state\":\"completed\",\"exit_code\":0,\"stdout\":\" M a.txt\\n\",\"stderr\":\"\"}", code = 0 } to proc
 send Reply { body = "{\"_class\":\"TaskCompleted\",\"id\":\"s-1\",\"replayed\":false}" } to http
-send WorkerTick { id = "s-1" } to this
+send WorkerTick { id = "s-1" } to companion_gene
 send Posts to this get finished
 assert finished.items[0]._class = "Open"
 assert finished.items[0].particle._class = "CompleteTerminalStep"
@@ -269,7 +269,7 @@ assert two.count = 2
 | ---- The owner revokes the grant in Mike while a command runs ----
 
 send Reply { body = "{\"_class\":\"DeviceOnline\",\"device_id\":\"srv-1\",\"at\":9,\"revoked_grants\":[\"" + gid + "\"]}" } to http
-send ServiceTick to this
+send ServiceTick to companion_gene
 send Posts to this get revoke_tick
 send Ran to proc get signals
 termed = false
@@ -281,7 +281,7 @@ assert after_revoke.value.grants = []
 send Alive { alive = false, code = null } to proc
 send Respond { command = "cat", arg = "--", stdout = "{\"state\":\"cancelled\"}", code = 0 } to proc
 send Reply { body = "{\"_class\":\"TaskCompleted\",\"id\":\"s-8\",\"replayed\":false}" } to http
-send WorkerTick { id = "s-8" } to this
+send WorkerTick { id = "s-8" } to companion_gene
 send Posts to this get stopped
 assert stopped.items[0].particle.state = "cancelled"
 send Respond { command = "cat", arg = "--", stdout = "", code = 1 } to proc
@@ -308,7 +308,7 @@ send Call { method = "POST", path = "/v1/work/stop", body = "{\"work_id\":\"s-12
 assert early_stop.status = 200
 send Alive { alive = false, code = null } to proc
 send Reply { body = "{\"_class\":\"TaskCompleted\",\"id\":\"s-12\",\"replayed\":false}" } to http
-send WorkerTick { id = "s-12" } to this
+send WorkerTick { id = "s-12" } to companion_gene
 send Posts to this get early_report
 assert early_report.items[0].particle.state = "cancelled"
 
@@ -327,7 +327,7 @@ assert after_auto.count = before_auto.count + 1
 send Call { method = "GET", path = "/v1/state", body = "", bearer = view } to this get auto_state
 assert auto_state.work.stage = "running"
 assert auto_state.work.approval_mode = "auto"
-send AbandonWork { detail = "test ends auto work", can_report = true } to this
+send AbandonWork { detail = "test ends auto work", can_report = true } to companion_gene
 send Forget to http
 send Alive { alive = true, code = null } to proc
 send Deliver { kind = "TerminalStep", step = { id = "mode-ask-unconfirmed", argv = ["pwd"], cwd = "/tmp", device_id = "srv-1", approval_mode = "ask", confirmed = false } } to this get unconfirmed_mode
@@ -341,7 +341,7 @@ assert after_refused_modes.count = after_auto.count
 send Deliver { kind = "TerminalStep", step = { id = "mode-ask-confirmed", argv = ["pwd"], cwd = "/tmp", device_id = "srv-1", approval_mode = "ask", confirmed = true } } to this get confirmed_mode
 send Workers to this get confirmed_workers
 assert confirmed_workers.count = after_auto.count + 1
-send AbandonWork { detail = "test ends confirmed Ask work", can_report = true } to this
+send AbandonWork { detail = "test ends confirmed Ask work", can_report = true } to companion_gene
 send Forget to http
 send Deliver { kind = "TerminalStep", step = { id = "mode-auto", argv = ["pwd"], cwd = "/tmp", device_id = "srv-1", approval_mode = "auto" } } to this get duplicate_auto
 assert duplicate_auto.report.state = "rejected"
@@ -375,7 +375,7 @@ send Respond { command = "cat", arg = saved_in + "/device_id", stdout = "srv-1",
 send Respond { command = "cat", arg = saved_in + "/credential", stdout = secret, code = 0 } to proc
 send Respond { command = "cat", arg = saved_in + "/grants", stdout = saved_grants.value, code = 0 } to proc
 send Respond { command = "cat", arg = saved_in + "/seen", stdout = "[\"s-1\",\"s-11\"]", code = 0 } to proc
-send LoadHeadless to this get reloaded
+send LoadHeadless to companion_gene get reloaded
 assert reloaded ∈ HeadlessLoaded
 send Deliver { kind = "TerminalStep", step = { id = "s-11", argv = ["ls"], cwd = "/srv/app", device_id = "srv-1", grant_id = "g-saved", confirmed = false } } to this get seen_before_restart
 saved_told = seen_before_restart.posts[0].particle.grants as Array of Object
@@ -390,12 +390,12 @@ assert not_repeated.yes
 send Posts to this get _settled
 send Reply { body = "{\"_class\":\"DeviceOnline\",\"device_id\":\"srv-1\",\"at\":20,\"revoked_grants\":[],\"claimed\":true,\"pulse_ms\":15000,\"task\":{\"_class\":\"TerminalStep\",\"id\":\"s-11\",\"argv\":[\"ls\"],\"cwd\":\"/srv/app\",\"device_id\":\"srv-1\",\"grant_id\":\"g-saved\",\"confirmed\":false}}" } to http
 send Reply { body = "{\"_class\":\"TaskCompleted\",\"id\":\"s-11\",\"replayed\":false}" } to http
-send ServiceTick to this
+send ServiceTick to companion_gene
 send Posts to this get paced
 send Classes { posts = paced.items } to this get paced_classes
 assert paced_classes.items = ["Open:Heartbeat", "Open:CompleteTerminalStep"]
 assert paced.items[0].particle.claim = true
 assert paced.items[1].particle.id = "s-11"
-send ServiceTick to this
+send ServiceTick to companion_gene
 send Posts to this get quiet
 assert quiet.items = []

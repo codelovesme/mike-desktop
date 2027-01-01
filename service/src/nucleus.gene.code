@@ -4,6 +4,6 @@ EuglenaHasBeenBorn { cell_name ∈ String } =>
 
 | Start once. A refused start (another instance, a shared directory, no
 | loopback listener) ends the program with a failure systemd reports.
-send StartService to this get started
+send StartService to companion_gene get started
 if started ∉ ServiceStarted, send Exit { code = 1 } to core
 send Delay { ms = 500, then = "ServiceTick" } to clock

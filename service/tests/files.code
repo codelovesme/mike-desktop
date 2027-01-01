@@ -5,17 +5,17 @@
 link "support/process_mock.so" as proc
 link "../.code/modules/strings.so" as strs
 link "../.code/modules/arrays.so" as lists
-link "../src/files.gene.code"
+link "../src/files.gene.code" as files_gene
 
-send FindLocalFile { root = "relative", query = "invoice" } to this get relative
+send FindLocalFile { root = "relative", query = "invoice" } to files_gene get relative
 assert relative ∈ FileRefused
-send FindLocalFile { root = "/tmp/allowed", query = "../secret" } to this get slash
+send FindLocalFile { root = "/tmp/allowed", query = "../secret" } to files_gene get slash
 assert slash ∈ FileRefused
 send Ran to proc get before
 assert before.items = []
 
 send Say { stdout = "/tmp/allowed/invoice.pdf\n" } to proc
-send FindLocalFile { root = "/tmp/allowed", query = "invoice" } to this get found
+send FindLocalFile { root = "/tmp/allowed", query = "invoice" } to files_gene get found
 assert found ∈ FileFound
 assert found.path = "/tmp/allowed/invoice.pdf"
 send Ran to proc get searched
@@ -25,9 +25,9 @@ assert searched.items[0].command = "find"
 assert searched.items[0].args = ["-P", "/tmp/allowed", "-maxdepth", "6", "-type", "f", "-iname", "*invoice*", "-print", "-quit"]
 
 | A shell-looking query remains a single inert filename argument.
-send FindLocalFile { root = "/tmp/allowed", query = "x; touch /tmp/oops" } to this get refused
+send FindLocalFile { root = "/tmp/allowed", query = "x; touch /tmp/oops" } to files_gene get refused
 assert refused ∈ FileRefused
-send FindLocalFile { root = "/tmp/allowed", query = "\$(touch PWNED)" } to this get no_match
+send FindLocalFile { root = "/tmp/allowed", query = "\$(touch PWNED)" } to files_gene get no_match
 assert no_match ∈ FileRefused
 send Ran to proc get still_searches
 assert still_searches.items[1].command = "find"
@@ -37,7 +37,7 @@ assert still_searches.items[1].args[7] = "*\$(touch PWNED)*"
 | a tracked child so the service keeps answering while the portal waits.
 send Say { stdout = "/tmp/allowed\n" } to proc
 send Say { stdout = "/tmp/allowed/invoice.pdf\n" } to proc
-send BeginOpenFile { path = found.path, root = "/tmp/allowed", id = "open-1", adapters = "/svc/adapters" } to this get opened
+send BeginOpenFile { path = found.path, root = "/tmp/allowed", id = "open-1", adapters = "/svc/adapters" } to files_gene get opened
 assert opened ∈ FileOpening
 assert opened.id = "open-1"
 send Ran to proc get all
@@ -50,7 +50,7 @@ assert all.items[4].args = ["/svc/adapters/secure_open.py", "/tmp/allowed", "/tm
 | A candidate that resolves outside the chosen folder never reaches opener.
 send Say { stdout = "/tmp/allowed\n" } to proc
 send Say { stdout = "/tmp/private/invoice.pdf\n" } to proc
-send BeginOpenFile { path = found.path, root = "/tmp/allowed", id = "open-2", adapters = "/svc/adapters" } to this get escaped
+send BeginOpenFile { path = found.path, root = "/tmp/allowed", id = "open-2", adapters = "/svc/adapters" } to files_gene get escaped
 assert escaped ∈ FileRefused
 send Ran to proc get after_escape
 send Length { value = after_escape.items } to lists get escape_count
@@ -58,6 +58,6 @@ assert escape_count.value = 7
 
 | Whitespace in a real filename is preserved; only find's final newline goes.
 send Say { stdout = "/tmp/allowed/trailing space .txt \n" } to proc
-send FindLocalFile { root = "/tmp/allowed", query = "trailing" } to this get spaced
+send FindLocalFile { root = "/tmp/allowed", query = "trailing" } to files_gene get spaced
 assert spaced ∈ FileFound
 assert spaced.path = "/tmp/allowed/trailing space .txt "

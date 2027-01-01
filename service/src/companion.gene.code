@@ -1567,7 +1567,7 @@ AnswerApproval { session ∈ Session, request ∈ Object } =>
         if folder ∉ String or folder = "" or folder[0, 1) ≠ "/"
             send FinishWork { state = "", exit_code = null, stdout = "", stderr = "", outcome = "failed", detail = "no absolute search folder was chosen" } to this
             return Answer { status = 400, value = { error = "invalid_folder", message = "choose an absolute folder" } }
-        send FindLocalFile { root = folder, query = request.query } to this get match
+        send FindLocalFile { root = folder, query = request.query } to files_gene get match
         if match ∉ FileFound
             send FinishWork { state = "", exit_code = null, stdout = "", stderr = "", outcome = "failed", detail = match.reason } to this
             return Answer { status = 404, value = { error = "no_match", message = match.reason } }
@@ -1577,7 +1577,7 @@ AnswerApproval { session ∈ Session, request ∈ Object } =>
         return Answer { status = 200, value = { stage = "file_confirm", file = match.path, approval_id = next.value } }
     spawned += 1
     send MarkInflight { stage = "running" } to this
-    send BeginOpenFile { path = work.file, root = work.folder, id = "open-" + spawned, adapters = adapters_dir } to this get opening
+    send BeginOpenFile { path = work.file, root = work.folder, id = "open-" + spawned, adapters = adapters_dir } to files_gene get opening
     if opening ∉ FileOpening
         send FinishWork { state = "", exit_code = null, stdout = "", stderr = "", outcome = "failed", detail = opening.reason } to this
         return Answer { status = 409, value = { error = "not_opened", message = opening.reason } }
