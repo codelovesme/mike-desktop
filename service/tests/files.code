@@ -2,10 +2,11 @@
 | cannot become an executable or a path. The service calls BeginOpenFile only
 | after the approving client has shown the exact match and it was accepted.
 
-link "support/process_mock.so" as proc
-link "../.code/modules/strings.so" as strs
-link "../.code/modules/arrays.so" as lists
+link "support/process_mock.code" as proc
+link "strings" as strs
+link "arrays" as lists
 link "../src/files.gene.code" as files_gene
+    use proc for proc
 
 send FindLocalFile { root = "relative", query = "invoice" } to files_gene get relative
 assert relative ∈ FileRefused

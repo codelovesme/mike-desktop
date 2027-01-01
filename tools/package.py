@@ -74,17 +74,20 @@ def stage_service(stage: Path, version: str) -> None:
     shutil.copytree(service / "src", staged / "src")
     shutil.copytree(service / "adapters", staged / "adapters", ignore=IGNORE)
     shutil.copytree(service / "root", staged / "root", ignore=IGNORE)
+    # Where every file of the service finds a module it links by name.
+    modules = staged / ".code/modules"
+    modules.mkdir(parents=True)
     locked = json.loads((service / ".code/lock.json").read_text())["modules"]
     for module, pin in locked.items():
         path = service / ".code/modules" / module / pin["version"] / f"{module}-linux-x86_64.so"
         if hashlib.sha256(path.read_bytes()).hexdigest() != pin["sha256"]:
             raise SystemExit(f"{module}: installed module differs from lockfile")
-        shutil.copy2(path, staged / f"{module}.so")
+        shutil.copy2(path, modules / f"{module}.so")
         # What it takes and answers, which Code 3.0 asks for. An installed
         # module's is in the lockfile; the package has none, so it goes beside.
         said = {"name": pin["name"], "version": pin["version"], "abi_version": MODULE_ABI, "platforms": {}}
         said.update({key: pin[key] for key in ("handlers", "setup", "capabilities") if key in pin})
-        (staged / f"{module}.json").write_text(json.dumps(said, indent=2) + "\n")
+        (modules / f"{module}.json").write_text(json.dumps(said, indent=2) + "\n")
     client = stage / "client"
     client.mkdir()
     for name in ("mike_service.py", "service_control.py", "images.py"):

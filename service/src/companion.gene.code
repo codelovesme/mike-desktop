@@ -11,6 +11,16 @@
 | before the nucleus, so these bindings exist before StartService runs.
 | files.gene.code holds the stateless file search and scope checks.
 
+link "timer" as clock
+link "http_client" as http
+link "json" as json
+link "arrays" as lists
+link "http_server" as local
+link "process" as proc
+link "strings" as strs
+link "env" as system_env
+link "files.gene.code" as files_gene
+
 type Session = {
     id ∈ String
     token ∈ String

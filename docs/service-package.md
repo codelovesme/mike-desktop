@@ -18,9 +18,8 @@ mike-service-<version>-x86_64-linux/
   service/                  the native Euglena application `mike-service`
     main.code, manifest.json, src/*.gene.code
     adapters/terminal_worker.py, adapters/secure_open.py, adapters/account_session.py
-    env.so http_client.so http_server.so json.so process.so strings.so timer.so
-                            (exactly the modules in service/.code/lock.json,
-                             hash-checked when staged)
+    .code/modules/*.so      exactly the modules in service/.code/lock.json,
+                            hash-checked when staged, each with its contract
   client/mike_service.py    the protocol-1 client library (any local client)
   client/service_control.py lifecycle commands behind the launcher
   docs/local-service-protocol.md, docs/service-package.md

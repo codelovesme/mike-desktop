@@ -2,6 +2,9 @@
 | the approving local client (the Desktop's OS folder picker). A remote task
 | is only an invitation to start this workflow.
 
+link "process" as proc
+link "strings" as strs
+
 FindLocalFile { root ∈ String, query ∈ Any } =>
     if query ∉ String
         return FileRefused { reason = "choose a folder and enter a filename" }

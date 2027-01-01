@@ -1,3 +1,6 @@
+link "timer" as clock
+link "companion.gene.code" as companion_gene
+
 | Born once the file below has run: the service is up, or the program ended.
 EuglenaHasBeenBorn { cell_name ∈ String } =>
     return Alive { cell_name = cell_name }

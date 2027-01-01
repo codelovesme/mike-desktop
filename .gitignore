@@ -9,5 +9,3 @@ main.code
 build/
 dist/
 tests/support/*.so
-service/tests/support/*.so
-service/tests/support/*.json

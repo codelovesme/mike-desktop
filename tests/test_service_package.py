@@ -52,7 +52,7 @@ class ServicePackageTest(unittest.TestCase):
                          "docs/local-service-protocol.md", "docs/service-package.md"):
             self.assertIn(required, names)
         locked = json.loads((ROOT / "service/.code/lock.json").read_text())["modules"]
-        self.assertEqual({name for name in names if name.endswith(".so")}, {f"service/{m}.so" for m in locked})
+        self.assertEqual({name for name in names if name.endswith(".so")}, {f"service/.code/modules/{m}.so" for m in locked})
         for absent in ("ui", "mike", "mike-desktop", "app.info"):
             self.assertNotIn(absent, names)
         self.assertFalse(any("pycache" in name or "desktop_webview" in name for name in names))

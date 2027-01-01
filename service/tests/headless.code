@@ -2,16 +2,21 @@
 | grants made by this OS user, and the local decision on every delivered
 | step — whatever the gateway sent. Every OS and network boundary is a mock.
 
-link "support/process_mock.so" as proc
-link "support/http_mock.so" as http
-link "support/server_mock.so" as local
-link "support/timer_mock.so" as clock
-link "../.code/modules/json.so" as json
-link "../.code/modules/strings.so" as strs
-link "../.code/modules/arrays.so" as lists
-link "../.code/modules/env.so" as system_env
+link "support/process_mock.code" as proc
+link "support/http_mock.code" as http
+link "support/server_mock.code" as local
+link "support/timer_mock.code" as clock
+link "json" as json
+link "strings" as strs
+link "arrays" as lists
+link "env" as system_env
 link "../src/files.gene.code" as files_gene
+    use proc for proc
 link "../src/companion.gene.code" as companion_gene
+    use clock for clock
+    use http for http
+    use local for local
+    use proc for proc
 
 | A client's answer as the tests read it: the whole of it, and its state and
 | work (empty when there is none).

@@ -186,7 +186,6 @@ carrying it ([docs/service-package.md](docs/service-package.md)).
 ```sh
 cd service
 euglena install
-sh tests/support/build.sh        # the fixtures' mock modules
 euglena test                     # also generates service/main.code
 euglena format --check
 cd ..
