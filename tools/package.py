@@ -29,7 +29,7 @@ IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc")
 # Code rather than replacing that (bind=exact; bin/mike-service uses
 # .cdlvsm-deps/code). Keep in step with bin/mike-service's check.
 CODE_REQUIREMENT = (">=3.0.0 <4.0.0 pin=v3.0.0 "
-                    "sha256=0000000000000000000000000000000000000000000000000000000000000000 bind=exact")
+                    "sha256=9895a736ec5f58bceaad6b945994530be6e9e30309c8ebf957956bcb1998a755 bind=exact")
 
 
 # The module ABI of Code 3.0.
